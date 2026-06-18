@@ -1,0 +1,10 @@
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.bat text eol=crlf
+*.txt text eol=lf
+*.ttf binary
+*.hip binary
+*.png binary
+*.jpg binary
+*.jpeg binary

@@ -1,0 +1,1 @@
+"""Maya Alembic extraction package."""
