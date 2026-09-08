@@ -34,7 +34,6 @@ outputs/
 exports/
 
 *.hip
-!houdini/Templates/*.hip
 
 .idea/
 .vscode/
@@ -45,3 +44,9 @@ desktop.ini
 
 Issues/
 screenshots/
+
+# Vellum caches land beside the template (vellumio basedir is $HIP/geo)
+houdini/Templates/geo/
+
+# Per-sequence config snapshots, workstation-local
+maya/config.py.*bak

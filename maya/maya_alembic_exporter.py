@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 Maya Alembic Exporter Script
 ============================
@@ -15,6 +16,8 @@ Usage:
 Author: GitHub Copilot Assistant
 Date: August 2025
 """
+
+from __future__ import print_function, unicode_literals
 
 import os
 import sys
@@ -50,10 +53,10 @@ try:
             cmds.optionVar(intValue=('securityAllowPythonCalls', 1))
             print("✓ Maya security settings configured to allow Python functions")
         except Exception as security_error:
-            print(f"⚠ Could not set security preferences: {security_error}")
+            print("⚠ Could not set security preferences: {}".format(security_error))
             
     except Exception as standalone_error:
-        print(f"⚠ Maya standalone initialization warning: {standalone_error}")
+        print("⚠ Maya standalone initialization warning: {}".format(standalone_error))
         # Try alternative initialization
         try:
             import maya.utils
@@ -64,24 +67,28 @@ try:
     # Test basic Maya functionality after initialization
     try:
         maya_version = cmds.about(version=True)
-        print(f"✓ Maya version: {maya_version}")
-        print(f"✓ Available Maya commands: file={hasattr(cmds, 'file')}, ls={hasattr(cmds, 'ls')}, AbcExport={hasattr(cmds, 'AbcExport')}")
+        print("✓ Maya version: {}".format(maya_version))
+        print("✓ Available Maya commands: file={}, ls={}, AbcExport={}".format(hasattr(cmds, 'file'), hasattr(cmds, 'ls'), hasattr(cmds, 'AbcExport')))
         
         # Test MEL functionality
         try:
             mel.eval('print "MEL is working"')
             print("✓ MEL functionality confirmed")
         except Exception as mel_test_error:
-            print(f"⚠ MEL test failed: {mel_test_error}")
+            print("⚠ MEL test failed: {}".format(mel_test_error))
             
     except Exception as test_error:
-        print(f"⚠ Maya command test failed: {test_error}")
+        print("⚠ Maya command test failed: {}".format(test_error))
         
 except ImportError as import_error:
-    print(f"✗ Failed to import Maya modules: {import_error}")
+    print("✗ Failed to import Maya modules: {}".format(import_error))
     print("Make sure you're running this script with Maya Python (mayapy.exe)")
     sys.exit(1)
 
+
+# Smallest plausible Alembic archive. An empty or header-only file lands
+# well below this; any cache carrying real geometry lands well above it.
+MIN_VALID_ABC_BYTES = 4096
 
 class MayaAlembicExporter:
     """
@@ -140,7 +147,7 @@ class MayaAlembicExporter:
             base = os.path.basename(maya_file) if maya_file else ""
             pct = int(max(0, min(100, int(percent))))
             char = character_name or ""
-            print(f"PROGRESS: FILE={base} | CHAR={char} | PCT={pct}")
+            print("PROGRESS: FILE={} | CHAR={} | PCT={}".format(base, char, pct))
         except Exception:
             pass
 
@@ -193,7 +200,7 @@ class MayaAlembicExporter:
             self._scene_name_index = index
             return index
         except Exception as e:
-            print(f"⚠ Failed building scene name index: {e}")
+            print("⚠ Failed building scene name index: {}".format(e))
             self._scene_name_index = {}
             return self._scene_name_index
 
@@ -227,7 +234,7 @@ class MayaAlembicExporter:
                            self.character_definitions[character_name].get('patterns', []) or []
             # Always include a simple pattern with the character name
             if character_name:
-                patterns += [f"*{character_name}*", f"*:{character_name}*"]
+                patterns += ["*{}*".format(character_name), "*:{}*".format(character_name)]
             for pat in patterns:
                 try:
                     for n in cmds.ls(pat, type='transform') or []:
@@ -293,7 +300,7 @@ class MayaAlembicExporter:
         if self.name_matching_mode == 'exact':
             if missing:
                 for m in missing:
-                    print(f"    ⚠ Missing (exact): {m}")
+                    print("    ⚠ Missing (exact): {}".format(m))
             # Dedup
             # Optional scoping on already-resolved exact names
             if self.scope_match_to_character and character_name:
@@ -311,19 +318,19 @@ class MayaAlembicExporter:
                 # First try direct normalized hit
                 candidates = list(index.get(target_token, []))
                 if candidates:
-                    print(f"    ✓ Normalized match for '{m}' -> {candidates}")
+                    print("    ✓ Normalized match for '{}' -> {}".format(m, candidates))
                     resolved.extend(candidates)
                     continue
                 # If fuzzy mode, try similarity
                 if self.name_matching_mode == 'fuzzy':
                     cand, score = self._best_fuzzy_match(target_token)
                     if cand:
-                        print(f"    ✓ Fuzzy match for '{m}' (score {score:.2f}) -> {cand}")
+                        print("    ✓ Fuzzy match for '{}' (score {:.2f}) -> {}".format(m, score, cand))
                         resolved.extend(cand)
                     else:
-                        print(f"    ⚠ No fuzzy match above threshold for '{m}' (best {score:.2f})")
+                        print("    ⚠ No fuzzy match above threshold for '{}' (best {:.2f})".format(m, score))
                 else:
-                    print(f"    ⚠ No normalized match for '{m}'")
+                    print("    ⚠ No normalized match for '{}'".format(m))
 
         # Map any shapes to their transform parents and ensure transforms
         transformed = []
@@ -362,7 +369,7 @@ class MayaAlembicExporter:
                 try:
                     # Try to load plugin directly without checking if loaded
                     cmds.loadPlugin(plugin, quiet=True)
-                    print(f"✓ {plugin} plugin loaded successfully")
+                    print("✓ {} plugin loaded successfully".format(plugin))
                 except:
                     # Plugin might already be loaded or not available
                     pass
@@ -385,7 +392,7 @@ class MayaAlembicExporter:
                     return True  # Continue anyway, let export fail gracefully
                     
         except Exception as e:
-            print(f"⚠ Plugin loading issue: {e}")
+            print("⚠ Plugin loading issue: {}".format(e))
             print("Continuing anyway - export will attempt to work...")
             return True  # Don't fail here, let the export attempt
     
@@ -403,7 +410,7 @@ class MayaAlembicExporter:
         # Create output directory if it doesn't exist
         if not os.path.exists(self.output_directory):
             os.makedirs(self.output_directory)
-            print(f"✓ Created output directory: {self.output_directory}")
+            print("✓ Created output directory: {}".format(self.output_directory))
     
     def set_frame_range(self, start_frame, end_frame):
         """
@@ -414,7 +421,7 @@ class MayaAlembicExporter:
             end_frame (int): Ending frame
         """
         self.frame_range = (start_frame, end_frame)
-        print(f"✓ Frame range set to: {start_frame} - {end_frame}")
+        print("✓ Frame range set to: {} - {}".format(start_frame, end_frame))
     
     def detect_timeline_range(self):
         """
@@ -436,19 +443,19 @@ class MayaAlembicExporter:
             start_frame = int(min(min_time, anim_start))
             end_frame = int(max(max_time, anim_end))
             
-            print(f"✓ Detected timeline range: {start_frame} to {end_frame}")
-            print(f"  - Playback range: {int(min_time)} to {int(max_time)}")
-            print(f"  - Animation range: {int(anim_start)} to {int(anim_end)}")
+            print("✓ Detected timeline range: {} to {}".format(start_frame, end_frame))
+            print("  - Playback range: {} to {}".format(int(min_time), int(max_time)))
+            print("  - Animation range: {} to {}".format(int(anim_start), int(anim_end)))
             
             return (start_frame, end_frame)
             
         except Exception as e:
-            print(f"⚠ Could not detect timeline range: {e}")
+            print("⚠ Could not detect timeline range: {}".format(e))
             # Try alternative method using current time range
             try:
                 current_start = cmds.currentTime(query=True)
                 # If we can't get proper range, use default or current settings
-                print(f"⚠ Fallback: Using default frame range")
+                print("⚠ Fallback: Using default frame range")
                 return None
             except:
                 return None
@@ -505,7 +512,7 @@ class MayaAlembicExporter:
             for pattern in sequence_patterns:
                 match = re.search(pattern, base_name)
                 if match:
-                    sequence_prefix = f"SQ{match.group(1)}"
+                    sequence_prefix = "SQ{}".format(match.group(1))
                     break
             # If not found in filename, try the parent directory name
             if sequence_prefix is None:
@@ -513,7 +520,7 @@ class MayaAlembicExporter:
                 for pattern in sequence_patterns:
                     match = re.search(pattern, parent)
                     if match:
-                        sequence_prefix = f"SQ{match.group(1)}"
+                        sequence_prefix = "SQ{}".format(match.group(1))
                         break
             
             # Use provided character name or default from config
@@ -522,37 +529,38 @@ class MayaAlembicExporter:
             
             # Generate filename: prefer using sequence prefix (e.g. SQ49a) if present, otherwise Shot[number]
             if sequence_prefix:
-                filename = f"{sequence_prefix}_Shot{shot_number}_{character_name}_{end_frame}F.abc"
+                filename = "{}_Shot{}_{}_{}F.abc".format(sequence_prefix, shot_number, character_name, end_frame)
             else:
-                filename = f"Shot{shot_number}_{character_name}_{end_frame}F.abc"
+                filename = "Shot{}_{}_{}F.abc".format(shot_number, character_name, end_frame)
             
             # Create full output path preserving folder structure
             if relative_dir == '.' or relative_dir == '':
                 # File is in root directory
                 output_path = os.path.join(self.output_directory, filename)
-                print(f"✓ Generated filename: {filename} (root directory)")
+                print("✓ Generated filename: {} (root directory)".format(filename))
             else:
                 # File is in subdirectory - preserve structure
                 output_subdir = os.path.join(self.output_directory, relative_dir)
                 output_path = os.path.join(output_subdir, filename)
-                print(f"✓ Generated filename: {os.path.join(relative_dir, filename)} (preserving folder structure)")
+                print("✓ Generated filename: {} (preserving folder structure)".format(os.path.join(relative_dir, filename)))
                 
                 # Ensure output subdirectory exists
-                os.makedirs(output_subdir, exist_ok=True)
-                print(f"  - Created directory: {output_subdir}")
+                if not os.path.isdir(output_subdir):
+                    os.makedirs(output_subdir)
+                print("  - Created directory: {}".format(output_subdir))
             
-            print(f"  - Shot number: {shot_number}")
-            print(f"  - Character: {character_name}")
-            print(f"  - End frame: {end_frame}")
-            print(f"  - Full output path: {output_path}")
+            print("  - Shot number: {}".format(shot_number))
+            print("  - Character: {}".format(character_name))
+            print("  - End frame: {}".format(end_frame))
+            print("  - Full output path: {}".format(output_path))
             
             return output_path
             
         except Exception as e:
-            print(f"⚠ Error generating filename: {e}")
+            print("⚠ Error generating filename: {}".format(e))
             # Fallback to simple naming in root output directory
             base_name = os.path.splitext(os.path.basename(maya_file))[0]
-            fallback_filename = f"{base_name}_{character_name or 'Character'}_{end_frame}F.abc"
+            fallback_filename = "{}_{}_{}F.abc".format(base_name, character_name or 'Character', end_frame)
             return os.path.join(self.output_directory, fallback_filename)
     
     def filter_hierarchy_conflicts(self, objects):
@@ -584,7 +592,7 @@ class MayaAlembicExporter:
                             # Check if obj is a descendant of other_obj
                             if cmds.ls(obj, long=True)[0].startswith(cmds.ls(other_obj, long=True)[0] + "|"):
                                 objects_to_remove.add(obj)
-                                print(f"⚠ Removing {obj} (child of {other_obj})")
+                                print("⚠ Removing {} (child of {})".format(obj, other_obj))
                                 break
                         except:
                             continue
@@ -599,17 +607,17 @@ class MayaAlembicExporter:
                     if cmds.objExists(obj):
                         # Skip constraint nodes
                         if 'constraint' in obj.lower() or 'fosterparent' in obj.lower():
-                            print(f"⚠ Skipping constraint/foster parent: {obj}")
+                            print("⚠ Skipping constraint/foster parent: {}".format(obj))
                             continue
                         final_objects.append(obj)
                 except:
                     continue
             
-            print(f"✓ Filtered objects: {len(objects)} → {len(final_objects)}")
+            print("✓ Filtered objects: {} → {}".format(len(objects), len(final_objects)))
             return final_objects
             
         except Exception as e:
-            print(f"⚠ Error filtering hierarchy: {e}")
+            print("⚠ Error filtering hierarchy: {}".format(e))
             return objects
     
     def auto_detect_character_hierarchy(self):
@@ -663,7 +671,7 @@ class MayaAlembicExporter:
                 objects_to_export.extend(children)
                 objects_to_export.append(root_name)
         except Exception as e:
-            print(f"⚠ Error traversing root '{root_name}': {e}")
+            print("⚠ Error traversing root '{}': {}".format(root_name, e))
 
         try:
             if search_patterns:
@@ -686,7 +694,7 @@ class MayaAlembicExporter:
             except Exception:
                 continue
 
-        print(f"✓ Found {len(valid_objects)} transform candidates for export")
+        print("✓ Found {} transform candidates for export".format(len(valid_objects)))
         return valid_objects
     
     def find_geometry_shapes(self, objects):
@@ -764,10 +772,10 @@ class MayaAlembicExporter:
                 except Exception:
                     continue
 
-            print(f"✓ Total geometry transforms found in scope: {len(result_transforms)}")
+            print("✓ Total geometry transforms found in scope: {}".format(len(result_transforms)))
             return result_transforms
         except Exception as e:
-            print(f"⚠ Error during geometry search: {e}")
+            print("⚠ Error during geometry search: {}".format(e))
             return []
     
     def export_alembic_with_selection(self, objects, output_file, progress_cb=None):
@@ -810,14 +818,14 @@ class MayaAlembicExporter:
                     if i == 0:
                         # First object: select -r (replace selection)
                         cmds.select(obj, replace=True)
-                        print(f"✓ Selected: {obj}")
+                        print("✓ Selected: {}".format(obj))
                     else:
                         # Additional objects: select -tgl (toggle add to selection)
                         cmds.select(obj, add=True)
-                        print(f"✓ Added to selection: {obj}")
+                        print("✓ Added to selection: {}".format(obj))
                     valid_objects.append(obj)
                 else:
-                    print(f"⚠ Object not found, skipping: {obj}")
+                    print("⚠ Object not found, skipping: {}".format(obj))
                 # Advance selection progress up to ~30%
                 if progress_cb and geometry_objects:
                     try:
@@ -837,7 +845,7 @@ class MayaAlembicExporter:
             
             # Log a concise list of what will be exported (single-line for GUI parsing)
             try:
-                print(f"EXPORTED_OBJECTS: {len(valid_objects)} | {', '.join(valid_objects)}")
+                print("EXPORTED_OBJECTS: {} | {}".format(len(valid_objects), ', '.join(valid_objects)))
             except Exception:
                 pass
 
@@ -849,33 +857,33 @@ class MayaAlembicExporter:
                     try:
                         obj_type = cmds.objectType(obj)
                         shapes = cmds.listRelatives(obj, shapes=True)
-                        print(f"  {obj}: type={obj_type}, shapes={shapes}")
+                        print("  {}: type={}, shapes={}".format(obj, obj_type, shapes))
                     except:
-                        print(f"  {obj}: Could not analyze")
+                        print("  {}: Could not analyze".format(obj))
                 
                 # Build the root parameter for Alembic export
                 root_param = ""
                 for obj in valid_objects:
                     if cmds.objExists(obj):
-                        root_param += f" -root {obj}"
+                        root_param += " -root {}".format(obj)
                 
                 # Build simple, reliable Alembic export command
                 abc_export_cmd = (
-                    f"-frameRange {start_frame} {end_frame} "
-                    f"-step 1.0 "
-                    f"-dataFormat hdf "
-                    f"-writeVisibility "
-                    f"-uvWrite "
-                    f"-writeColorSets "
-                    f"-writeFaceSets "
-                    f"-wholeFrameGeo "
-                    f"-worldSpace "
-                    f"{root_param} "
-                    f"-file \"{output_file}\""
+                    "-frameRange {} {} "
+                    "-step 1.0 "
+                    "-dataFormat hdf "
+                    "-writeVisibility "
+                    "-uvWrite "
+                    "-writeColorSets "
+                    "-writeFaceSets "
+                    "-wholeFrameGeo "
+                    "-worldSpace "
+                    "{} "
+                    "-file \"{}\"".format(start_frame, end_frame, root_param, output_file)
                 )
                 
-                print(f"Exporting geometry objects: {', '.join(valid_objects)}")
-                print(f"Command: AbcExport -j \"{abc_export_cmd}\"")
+                print("Exporting geometry objects: {}".format(', '.join(valid_objects)))
+                print("Command: AbcExport -j \"{}\"".format(abc_export_cmd))
                 if progress_cb:
                     try:
                         progress_cb(40)
@@ -899,7 +907,7 @@ class MayaAlembicExporter:
                     
                 except AttributeError:
                     # Method 2: Use MEL command if Python command fails
-                    mel_cmd = f'AbcExport -j "{abc_export_cmd}"'
+                    mel_cmd = 'AbcExport -j "{}"'.format(abc_export_cmd)
                     mel.eval(mel_cmd)
                     print("✓ MEL AbcExport command executed")
                     if progress_cb:
@@ -915,15 +923,24 @@ class MayaAlembicExporter:
                 # Check file multiple times to make sure it's stable
                 for check_attempt in range(5):
                     if os.path.exists(output_file):
-                        file_size = os.path.getsize(output_file) / (1024 * 1024)  # Size in MB
-                        print(f"Check {check_attempt + 1}: File size = {file_size:.2f} MB")
-                        
-                        # Check if file has meaningful content (more than 0.1 MB)
-                        if file_size > 0.1:
-                            print(f"✓ Export successful: {output_file} ({file_size:.2f} MB)")
+                        # Measured in bytes and divided as a float. Under Maya
+                        # 2020's Python 2.7, "bytes / (1024 * 1024)" is integer
+                        # division, so every cache below 1 MB measured as 0 MB
+                        # and a perfectly good export was reported as failed.
+                        size_bytes = os.path.getsize(output_file)
+                        file_size = float(size_bytes) / (1024.0 * 1024.0)
+                        print("Check {}: File size = {:.3f} MB ({} bytes)".format(
+                            check_attempt + 1, file_size, size_bytes))
+
+                        # An archive holding real geometry lands far above this
+                        # floor, which only rejects an empty or header-only
+                        # file. A light character over a short shot is a
+                        # legitimately small cache, not a failure.
+                        if size_bytes > MIN_VALID_ABC_BYTES:
+                            print("✓ Export successful: {} ({:.3f} MB)".format(output_file, file_size))
                             # Emit a compact result line for GUI parsing
                             try:
-                                print(f"RESULT: SUCCESS | FILE: {os.path.basename(output_file)} | OBJECTS: {len(valid_objects)}")
+                                print("RESULT: SUCCESS | FILE: {} | OBJECTS: {}".format(os.path.basename(output_file), len(valid_objects)))
                             except Exception:
                                 pass
                             if progress_cb:
@@ -933,7 +950,7 @@ class MayaAlembicExporter:
                                     pass
                             return True
                         elif check_attempt < 4:  # Wait and check again
-                            print(f"File too small, waiting and checking again...")
+                            print("File too small, waiting and checking again...")
                             import time
                             time.sleep(1)
                             if progress_cb:
@@ -942,7 +959,7 @@ class MayaAlembicExporter:
                                 except Exception:
                                     pass
                     else:
-                        print(f"Check {check_attempt + 1}: File not found yet")
+                        print("Check {}: File not found yet".format(check_attempt + 1))
                         if check_attempt < 4:
                             import time
                             time.sleep(1)
@@ -952,10 +969,11 @@ class MayaAlembicExporter:
                                 except Exception:
                                     pass
                 
-                print("⚠ File created but final size is too small or file not stable")
+                print("⚠ File is missing or too small to be a valid Alembic "
+                      "archive (under {} bytes)".format(MIN_VALID_ABC_BYTES))
                 
             except Exception as export_error:
-                print(f"⚠ Simple export failed: {export_error}")
+                print("⚠ Simple export failed: {}".format(export_error))
                 return False  # Don't try other methods if this one fails
             
             # If we get here, the export didn't work properly
@@ -963,7 +981,7 @@ class MayaAlembicExporter:
             return False
                 
         except Exception as e:
-            print(f"✗ Export failed: {e}")
+            print("✗ Export failed: {}".format(e))
             return False
     
     def export_alembic_standard(self, objects, output_file):
@@ -975,7 +993,7 @@ class MayaAlembicExporter:
             root_param = ""
             for obj in objects:
                 if cmds.objExists(obj):
-                    root_param += f" -root {obj}"
+                    root_param += " -root {}".format(obj)
             
             if not root_param:
                 print("✗ No valid objects found for export")
@@ -985,9 +1003,9 @@ class MayaAlembicExporter:
             start_frame, end_frame = self.frame_range
             
             abc_export_cmd = (
-                f"-frameRange {start_frame} {end_frame} "
-                f"-step {self.alembic_settings['step']} "
-                f"-dataFormat {self.alembic_settings['dataFormat']} "
+                "-frameRange {} {} "
+                "-step {} "
+                "-dataFormat {} ".format(start_frame, end_frame, self.alembic_settings['step'], self.alembic_settings['dataFormat'])
             )
             
             # Add only supported flags
@@ -1008,10 +1026,10 @@ class MayaAlembicExporter:
             
             # Add root objects and output file
             abc_export_cmd += root_param
-            abc_export_cmd += f" -file \"{output_file}\""
+            abc_export_cmd += " -file \"{}\"".format(output_file)
             
-            print(f"Exporting: {', '.join(objects)}")
-            print(f"Command: AbcExport -j \"{abc_export_cmd}\"")
+            print("Exporting: {}".format(', '.join(objects)))
+            print("Command: AbcExport -j \"{}\"".format(abc_export_cmd))
             
             # Execute the export using different methods
             try:
@@ -1019,22 +1037,22 @@ class MayaAlembicExporter:
                 cmds.AbcExport(j=abc_export_cmd)
             except AttributeError:
                 # Method 2: Use MEL command if Python command fails
-                mel_cmd = f'AbcExport -j "{abc_export_cmd}"'
+                mel_cmd = 'AbcExport -j "{}"'.format(abc_export_cmd)
                 mel.eval(mel_cmd)
             except Exception as export_error:
-                print(f"Export command failed: {export_error}")
+                print("Export command failed: {}".format(export_error))
                 raise
             
             if os.path.exists(output_file):
-                file_size = os.path.getsize(output_file) / (1024 * 1024)  # Size in MB
-                print(f"✓ Export successful: {output_file} ({file_size:.2f} MB)")
+                file_size = float(os.path.getsize(output_file)) / (1024.0 * 1024.0)
+                print("✓ Export successful: {} ({:.3f} MB)".format(output_file, file_size))
                 return True
             else:
-                print(f"✗ Export failed: File not created")
+                print("✗ Export failed: File not created")
                 return False
                 
         except Exception as e:
-            print(f"✗ Standard export failed: {e}")
+            print("✗ Standard export failed: {}".format(e))
             return False
     
     def process_maya_file_multi_character(self, maya_file, character_list):
@@ -1049,10 +1067,10 @@ class MayaAlembicExporter:
         Returns:
             dict: Results with success count and individual character results
         """
-        print(f"\n{'='*60}")
-        print(f"Processing: {os.path.basename(maya_file)}")
-        print(f"Characters: {', '.join(character_list)}")
-        print(f"{'='*60}")
+        print("\n{}".format('='*60))
+        print("Processing: {}".format(os.path.basename(maya_file)))
+        print("Characters: {}".format(', '.join(character_list)))
+        print("{}".format('='*60))
         
         results = {
             'success_count': 0,
@@ -1062,7 +1080,7 @@ class MayaAlembicExporter:
         
         try:
             # Open Maya file once for all characters
-            print(f"Opening Maya file: {maya_file}")
+            print("Opening Maya file: {}".format(maya_file))
             
             # Store original frame range
             original_range = self.frame_range
@@ -1076,53 +1094,53 @@ class MayaAlembicExporter:
                 print("✓ Security settings applied for file opening")
                 
                 # Print debug info
-                print(f"Maya cmds module available: {hasattr(cmds, 'file')}")
-                print(f"File command available: {hasattr(cmds, 'file')}")
-                print(f"Maya version: {cmds.about(version=True)}")
+                print("Maya cmds module available: {}".format(hasattr(cmds, 'file')))
+                print("File command available: {}".format(hasattr(cmds, 'file')))
+                print("Maya version: {}".format(cmds.about(version=True)))
                 
                 # Force new scene first to avoid conflicts
                 cmds.file(new=True, force=True)
                 
                 # Try opening the file with force and ignore version
                 cmds.file(maya_file, open=True, force=True, ignoreVersion=True)
-                print(f"✓ Opened Maya file: {maya_file}")
+                print("✓ Opened Maya file: {}".format(maya_file))
                 
             except Exception as open_error:
                 try:
-                    print(f"⚠ Primary open method failed: {open_error}")
+                    print("⚠ Primary open method failed: {}".format(open_error))
                     # Method 2: Try with MEL commands
                     print("Trying MEL file command...")
                     mel.eval('file -new -force')
                     # Allow Python functions before opening
                     mel.eval('optionVar -intValue "securityAllowPythonCalls" 1')
-                    mel.eval(f'file -open -force -ignoreVersion "{maya_file}"')
-                    print(f"✓ Opened Maya file with MEL: {maya_file}")
+                    mel.eval('file -open -force -ignoreVersion "{}"'.format(maya_file))
+                    print("✓ Opened Maya file with MEL: {}".format(maya_file))
                 except Exception as mel_error:
-                    print(f"⚠ MEL file command failed: {mel_error}")
+                    print("⚠ MEL file command failed: {}".format(mel_error))
                     # Method 3: Try importing the file instead
                     try:
                         print("Trying file import...")
                         mel.eval('file -new -force')
                         # Allow Python functions before importing
                         mel.eval('optionVar -intValue "securityAllowPythonCalls" 1')
-                        mel.eval(f'file -import "{maya_file}"')
-                        print(f"✓ Imported Maya file: {maya_file}")
+                        mel.eval('file -import "{}"'.format(maya_file))
+                        print("✓ Imported Maya file: {}".format(maya_file))
                     except Exception as import_error:
-                        print(f"✗ All file opening methods failed: {import_error}")
+                        print("✗ All file opening methods failed: {}".format(import_error))
                         return results
             except Exception as open_error:
-                print(f"⚠ Warning during file open: {open_error}")
+                print("⚠ Warning during file open: {}".format(open_error))
                 print("Attempting alternative file opening method...")
                 try:
                     # Try using MEL as backup
                     mel.eval('file -new -force')
-                    mel.eval(f'file -open -force "{maya_file}"')
-                    print(f"✓ Opened Maya file with MEL backup: {maya_file}")
+                    mel.eval('file -open -force "{}"'.format(maya_file))
+                    print("✓ Opened Maya file with MEL backup: {}".format(maya_file))
                 except Exception as alt_error:
-                    print(f"✗ Alternative file opening failed: {alt_error}")
+                    print("✗ Alternative file opening failed: {}".format(alt_error))
                     return results
             
-            print(f"✓ Successfully opened Maya file: {maya_file}")
+            print("✓ Successfully opened Maya file: {}".format(maya_file))
             # Reset scene name index for this opened file
             self._scene_name_index = None
             
@@ -1132,9 +1150,9 @@ class MayaAlembicExporter:
                 detected_range = self.detect_timeline_range()
                 if detected_range:
                     detected_start, detected_end = detected_range
-                    print(f"✓ Detected timeline range: {detected_start} to {detected_end}")
-                    print(f"  - Playback range: {detected_start} to {detected_end}")
-                    print(f"  - Animation range: {detected_start} to {detected_end}")
+                    print("✓ Detected timeline range: {} to {}".format(detected_start, detected_end))
+                    print("  - Playback range: {} to {}".format(detected_start, detected_end))
+                    print("  - Animation range: {} to {}".format(detected_start, detected_end))
                     
                     # Apply timeline settings (same for all characters from this file)
                     final_start_frame = original_range[0]
@@ -1143,27 +1161,27 @@ class MayaAlembicExporter:
                     # Use detected start frame unless overridden
                     if not self.override_start_frame:
                         final_start_frame = detected_start
-                        print(f"✓ Using detected start frame: {detected_start}")
+                        print("✓ Using detected start frame: {}".format(detected_start))
                     else:
-                        print(f"✓ Overriding start frame: using configured {original_range[0]} instead of detected {detected_start}")
+                        print("✓ Overriding start frame: using configured {} instead of detected {}".format(original_range[0], detected_start))
                     
                     # Use detected end frame unless overridden  
                     if not self.override_end_frame:
                         final_end_frame = detected_end
-                        print(f"✓ Using detected end frame: {detected_end}")
+                        print("✓ Using detected end frame: {}".format(detected_end))
                     else:
-                        print(f"✓ Overriding end frame: using configured {original_range[1]} instead of detected {detected_end}")
+                        print("✓ Overriding end frame: using configured {} instead of detected {}".format(original_range[1], detected_end))
                     
                     self.frame_range = (final_start_frame, final_end_frame)
-                    print(f"✓ Final frame range for this file: {final_start_frame} to {final_end_frame}")
+                    print("✓ Final frame range for this file: {} to {}".format(final_start_frame, final_end_frame))
                 else:
-                    print(f"✓ Timeline detection failed, using configured frame range: {self.frame_range[0]} to {self.frame_range[1]}")
+                    print("✓ Timeline detection failed, using configured frame range: {} to {}".format(self.frame_range[0], self.frame_range[1]))
             else:
-                print(f"✓ Timeline detection disabled, using configured frame range: {self.frame_range[0]} to {self.frame_range[1]}")
+                print("✓ Timeline detection disabled, using configured frame range: {} to {}".format(self.frame_range[0], self.frame_range[1]))
             
             # Now export each character while file is open
             for character_name in character_list:
-                print(f"\n  🎯 Exporting character: {character_name}")
+                print("\n  🎯 Exporting character: {}".format(character_name))
                 
                 character_success = self.export_character_from_open_file(maya_file, character_name)
                 
@@ -1173,23 +1191,23 @@ class MayaAlembicExporter:
                         'character': character_name,
                         'status': 'success'
                     })
-                    print(f"  ✅ Character '{character_name}' exported successfully")
+                    print("  ✅ Character '{}' exported successfully".format(character_name))
                 else:
                     results['character_results'].append({
                         'character': character_name,
                         'status': 'failed'
                     })
-                    print(f"  ❌ Character '{character_name}' export failed")
+                    print("  ❌ Character '{}' export failed".format(character_name))
             
             # Restore original frame range
             if original_range != self.frame_range:
-                print(f"✓ Restoring original frame range: {original_range[0]} to {original_range[1]}")
+                print("✓ Restoring original frame range: {} to {}".format(original_range[0], original_range[1]))
                 self.frame_range = original_range
             
             return results
             
         except Exception as e:
-            print(f"✗ Failed to process {maya_file}: {e}")
+            print("✗ Failed to process {}: {}".format(maya_file, e))
             return results
 
     def export_character_from_open_file(self, maya_file, character_name):
@@ -1215,30 +1233,30 @@ class MayaAlembicExporter:
                     char_definition = self.character_definitions[character_name]
                     specific_objects = char_definition.get("objects", [])
                     
-                    print(f"    ✓ Using character definition for '{character_name}'")
-                    print(f"    ✓ Character objects: {specific_objects}")
+                    print("    ✓ Using character definition for '{}'".format(character_name))
+                    print("    ✓ Character objects: {}".format(specific_objects))
                     
                     # Resolve with configured name matching
                     objects_to_export = self.resolve_objects_with_matching(specific_objects, character_name)
                     if objects_to_export:
-                        print(f"    ✓ Selected {len(objects_to_export)} objects for character '{character_name}' (matching mode: {self.name_matching_mode})")
+                        print("    ✓ Selected {} objects for character '{}' (matching mode: {})".format(len(objects_to_export), character_name, self.name_matching_mode))
                     else:
-                        print(f"    ⚠ No objects found for character '{character_name}' after {self.name_matching_mode} matching, falling back to auto-detection")
+                        print("    ⚠ No objects found for character '{}' after {} matching, falling back to auto-detection".format(character_name, self.name_matching_mode))
                 else:
-                    print(f"    ⚠ Character definition '{character_name}' not found, falling back to auto-detection")
+                    print("    ⚠ Character definition '{}' not found, falling back to auto-detection".format(character_name))
             
             # Auto-detect character hierarchy if no specific objects provided or found
             if not objects_to_export:
                 try:
                     character_roots = self.auto_detect_character_hierarchy()
                     if character_roots:
-                        print(f"    ✓ Auto-detected character roots: {character_roots}")
+                        print("    ✓ Auto-detected character roots: {}".format(character_roots))
                         objects_to_export = []
                         for root in character_roots:
                             try:
                                 objects_to_export.extend(self.find_character_objects(root))
                             except Exception as char_error:
-                                print(f"    ⚠ Warning detecting objects for {root}: {char_error}")
+                                print("    ⚠ Warning detecting objects for {}: {}".format(root, char_error))
                                 continue
                     else:
                         print("    ⚠ No character hierarchy detected, using all transforms")
@@ -1255,10 +1273,10 @@ class MayaAlembicExporter:
                                     continue
                             objects_to_export = filtered_objects
                         except Exception as list_error:
-                            print(f"    ⚠ Error listing scene objects: {list_error}")
+                            print("    ⚠ Error listing scene objects: {}".format(list_error))
                             objects_to_export = []
                 except Exception as detect_error:
-                    print(f"    ⚠ Error during character detection: {detect_error}")
+                    print("    ⚠ Error during character detection: {}".format(detect_error))
                     objects_to_export = []
             
             # Final fallback to global objects if nothing else worked
@@ -1296,7 +1314,7 @@ class MayaAlembicExporter:
             return success
             
         except Exception as e:
-            print(f"    ✗ Failed to export character {character_name}: {e}")
+            print("    ✗ Failed to export character {}: {}".format(character_name, e))
             return False
 
     def process_maya_file(self, maya_file, character_name=None):
@@ -1309,13 +1327,13 @@ class MayaAlembicExporter:
         Returns:
             bool: Success status
         """
-        print(f"\n{'='*60}")
-        print(f"Processing: {os.path.basename(maya_file)}")
-        print(f"{'='*60}")
+        print("\n{}".format('='*60))
+        print("Processing: {}".format(os.path.basename(maya_file)))
+        print("{}".format('='*60))
         
         try:
             # Open Maya file with error handling and ignore references
-            print(f"Opening Maya file: {maya_file}")
+            print("Opening Maya file: {}".format(maya_file))
             
             # Set security preferences before opening file
             try:
@@ -1327,10 +1345,10 @@ class MayaAlembicExporter:
             
             # Debug: Check if we have proper Maya commands
             try:
-                print(f"Maya cmds module available: {hasattr(cmds, 'ls')}")
-                print(f"File command available: {hasattr(cmds, 'file')}")
+                print("Maya cmds module available: {}".format(hasattr(cmds, 'ls')))
+                print("File command available: {}".format(hasattr(cmds, 'file')))
                 if hasattr(cmds, 'about'):
-                    print(f"Maya version: {cmds.about(version=True)}")
+                    print("Maya version: {}".format(cmds.about(version=True)))
             except:
                 print("Could not get Maya environment info")
             
@@ -1341,9 +1359,9 @@ class MayaAlembicExporter:
                 # Disable security prompts temporarily
                 mel.eval('scriptEditorInfo -suppressWarnings true -suppressInfo true -suppressErrors false')
                 cmds.file(maya_file, open=True, force=True, ignoreVersion=True, prompt=False, loadAllReferences=False)
-                print(f"✓ Opened Maya file: {maya_file}")
+                print("✓ Opened Maya file: {}".format(maya_file))
             except AttributeError as attr_error:
-                print(f"⚠ Maya cmds.file not available: {attr_error}")
+                print("⚠ Maya cmds.file not available: {}".format(attr_error))
                 # Method 2: Try using MEL commands instead
                 try:
                     print("Trying MEL file commands...")
@@ -1352,41 +1370,41 @@ class MayaAlembicExporter:
                     mel.eval('optionVar -intValue "securityDebuggingPrompt" 0')
                     mel.eval('optionVar -intValue "securityAllowPythonCalls" 1')
                     mel.eval('scriptEditorInfo -suppressWarnings true -suppressInfo true')
-                    mel_cmd = f'file -open -force -ignoreVersion -prompt false -loadAllReferences false "{maya_file}"'
+                    mel_cmd = 'file -open -force -ignoreVersion -prompt false -loadAllReferences false "{}"'.format(maya_file)
                     mel.eval(mel_cmd)
-                    print(f"✓ Opened Maya file with MEL: {maya_file}")
+                    print("✓ Opened Maya file with MEL: {}".format(maya_file))
                     # Reset scene name index for this opened file
                     self._scene_name_index = None
                 except Exception as mel_error:
-                    print(f"⚠ MEL file command failed: {mel_error}")
+                    print("⚠ MEL file command failed: {}".format(mel_error))
                     # Method 3: Try importing the file instead
                     try:
                         print("Trying file import...")
                         mel.eval('file -new -force')
                         # Allow Python functions before importing
                         mel.eval('optionVar -intValue "securityAllowPythonCalls" 1')
-                        mel.eval(f'file -import "{maya_file}"')
-                        print(f"✓ Imported Maya file: {maya_file}")
+                        mel.eval('file -import "{}"'.format(maya_file))
+                        print("✓ Imported Maya file: {}".format(maya_file))
                         # Reset scene name index for this opened file
                         self._scene_name_index = None
                     except Exception as import_error:
-                        print(f"✗ All file opening methods failed: {import_error}")
+                        print("✗ All file opening methods failed: {}".format(import_error))
                         return False
             except Exception as open_error:
-                print(f"⚠ Warning during file open: {open_error}")
+                print("⚠ Warning during file open: {}".format(open_error))
                 print("Attempting alternative file opening method...")
                 try:
                     # Try using MEL as backup
                     mel.eval('file -new -force')
-                    mel.eval(f'file -open -force "{maya_file}"')
-                    print(f"✓ Opened Maya file with MEL backup: {maya_file}")
+                    mel.eval('file -open -force "{}"'.format(maya_file))
+                    print("✓ Opened Maya file with MEL backup: {}".format(maya_file))
                     # Reset scene name index for this opened file
                     self._scene_name_index = None
                 except Exception as alt_error:
-                    print(f"✗ Failed to open Maya file: {alt_error}")
+                    print("✗ Failed to open Maya file: {}".format(alt_error))
                     return False
             
-            print(f"✓ Successfully opened Maya file: {maya_file}")
+            print("✓ Successfully opened Maya file: {}".format(maya_file))
             
             # Detect timeline range from this specific Maya file (if enabled)
             original_range = self.frame_range
@@ -1401,23 +1419,23 @@ class MayaAlembicExporter:
                     # Use detected start frame unless overridden
                     if not self.override_start_frame:
                         final_start_frame = detected_start
-                        print(f"✓ Using detected start frame: {detected_start}")
+                        print("✓ Using detected start frame: {}".format(detected_start))
                     else:
-                        print(f"✓ Overriding start frame: using configured {original_range[0]} instead of detected {detected_start}")
+                        print("✓ Overriding start frame: using configured {} instead of detected {}".format(original_range[0], detected_start))
                     
                     # Use detected end frame unless overridden  
                     if not self.override_end_frame:
                         final_end_frame = detected_end
-                        print(f"✓ Using detected end frame: {detected_end}")
+                        print("✓ Using detected end frame: {}".format(detected_end))
                     else:
-                        print(f"✓ Overriding end frame: using configured {original_range[1]} instead of detected {detected_end}")
+                        print("✓ Overriding end frame: using configured {} instead of detected {}".format(original_range[1], detected_end))
                     
                     self.frame_range = (final_start_frame, final_end_frame)
-                    print(f"✓ Final frame range for this file: {final_start_frame} to {final_end_frame}")
+                    print("✓ Final frame range for this file: {} to {}".format(final_start_frame, final_end_frame))
                 else:
-                    print(f"✓ Timeline detection failed, using configured frame range: {self.frame_range[0]} to {self.frame_range[1]}")
+                    print("✓ Timeline detection failed, using configured frame range: {} to {}".format(self.frame_range[0], self.frame_range[1]))
             else:
-                print(f"✓ Timeline detection disabled, using configured frame range: {self.frame_range[0]} to {self.frame_range[1]}")
+                print("✓ Timeline detection disabled, using configured frame range: {} to {}".format(self.frame_range[0], self.frame_range[1]))
             
             # Determine objects to export based on character selection
             objects_to_export = []
@@ -1428,30 +1446,30 @@ class MayaAlembicExporter:
                     char_definition = self.character_definitions[character_name]
                     specific_objects = char_definition.get("objects", [])
                     
-                    print(f"✓ Using character definition for '{character_name}'")
-                    print(f"✓ Character objects: {specific_objects}")
+                    print("✓ Using character definition for '{}'".format(character_name))
+                    print("✓ Character objects: {}".format(specific_objects))
                     
                     # Resolve with configured name matching
                     objects_to_export = self.resolve_objects_with_matching(specific_objects, character_name)
                     if objects_to_export:
-                        print(f"✓ Selected {len(objects_to_export)} objects for character '{character_name}' (matching mode: {self.name_matching_mode})")
+                        print("✓ Selected {} objects for character '{}' (matching mode: {})".format(len(objects_to_export), character_name, self.name_matching_mode))
                     else:
-                        print(f"⚠ No objects found for character '{character_name}' after {self.name_matching_mode} matching, falling back to auto-detection")
+                        print("⚠ No objects found for character '{}' after {} matching, falling back to auto-detection".format(character_name, self.name_matching_mode))
                 else:
-                    print(f"⚠ Character definition '{character_name}' not found, falling back to auto-detection")
+                    print("⚠ Character definition '{}' not found, falling back to auto-detection".format(character_name))
             
             # Auto-detect character hierarchy if no specific objects provided or found
             if not objects_to_export:
                 try:
                     character_roots = self.auto_detect_character_hierarchy()
                     if character_roots:
-                        print(f"✓ Auto-detected character roots: {character_roots}")
+                        print("✓ Auto-detected character roots: {}".format(character_roots))
                         objects_to_export = []
                         for root in character_roots:
                             try:
                                 objects_to_export.extend(self.find_character_objects(root))
                             except Exception as char_error:
-                                print(f"⚠ Warning detecting objects for {root}: {char_error}")
+                                print("⚠ Warning detecting objects for {}: {}".format(root, char_error))
                                 continue
                     else:
                         print("⚠ No character hierarchy detected, using all transforms")
@@ -1468,10 +1486,10 @@ class MayaAlembicExporter:
                                     continue
                             objects_to_export = filtered_objects
                         except Exception as list_error:
-                            print(f"⚠ Error listing scene objects: {list_error}")
+                            print("⚠ Error listing scene objects: {}".format(list_error))
                             objects_to_export = []
                 except Exception as detect_error:
-                    print(f"⚠ Error during character detection: {detect_error}")
+                    print("⚠ Error during character detection: {}".format(detect_error))
                     objects_to_export = []
             
             # Final fallback to global objects if nothing else worked
@@ -1499,13 +1517,13 @@ class MayaAlembicExporter:
             
             # Restore original frame range for next file (if it was changed)
             if original_range != self.frame_range:
-                print(f"✓ Restoring original frame range: {original_range[0]} to {original_range[1]}")
+                print("✓ Restoring original frame range: {} to {}".format(original_range[0], original_range[1]))
                 self.frame_range = original_range
             
             return success
             
         except Exception as e:
-            print(f"✗ Failed to process {maya_file}: {e}")
+            print("✗ Failed to process {}: {}".format(maya_file, e))
             return False
     
     def batch_export(self):
@@ -1540,17 +1558,17 @@ class MayaAlembicExporter:
                 if os.path.exists(nf):
                     maya_files.append(nf)
                 else:
-                    print(f"⚠ Mapped file not found, skipping: {nf}")
+                    print("⚠ Mapped file not found, skipping: {}".format(nf))
             # Sort for stability
             maya_files = sorted(list(set(maya_files)))
-            print(f"Mapped files to process: {len(maya_files)}")
+            print("Mapped files to process: {}".format(len(maya_files)))
             for f in maya_files:
-                print(f"  • {f}")
+                print("  • {}".format(f))
         if not maya_files and not process_only_mapped:
             # Find Maya files (including subdirectories if enabled)
             recursive_search = getattr(self, 'recursive_search', True)  # Default to recursive
-            print(f"Searching for Maya files in: {self.source_directory}")
-            print(f"Recursive search: {'enabled' if recursive_search else 'disabled'}")
+            print("Searching for Maya files in: {}".format(self.source_directory))
+            print("Recursive search: {}".format('enabled' if recursive_search else 'disabled'))
 
             # Search for Maya files
             for ext in ['*.ma', '*.mb']:
@@ -1569,7 +1587,7 @@ class MayaAlembicExporter:
             maya_files = sorted(list(set(maya_files)))
         
         if not maya_files:
-            print(f"✗ No Maya files found in: {self.source_directory} (including subdirectories)")
+            print("✗ No Maya files found in: {} (including subdirectories)".format(self.source_directory))
             return {'success': 0, 'failed': 0, 'files': []}
         
         # Group files by directory for better organization
@@ -1584,11 +1602,11 @@ class MayaAlembicExporter:
                 files_by_dir[rel_dir] = []
             files_by_dir[rel_dir].append(os.path.basename(file_path))
         
-        print(f"Found {len(maya_files)} Maya files in {len(files_by_dir)} directories:")
+        print("Found {} Maya files in {} directories:".format(len(maya_files), len(files_by_dir)))
         for dir_name, files in files_by_dir.items():
-            print(f"  📁 {dir_name}: {len(files)} files ({', '.join(files)})")
+            print("  📁 {}: {} files ({})".format(dir_name, len(files), ', '.join(files)))
         
-        print(f"Processing {len(maya_files)} Maya files total")
+        print("Processing {} Maya files total".format(len(maya_files)))
         
         # Load Alembic plugin
         if not self.load_alembic_plugin():
@@ -1609,21 +1627,21 @@ class MayaAlembicExporter:
                 
                 # Skip files with "Not Selected" characters
                 if all(char == "Not Selected" for char in file_characters):
-                    print(f"\n📄 Skipping file: {os.path.basename(maya_file)}")
-                    print(f"🚫 Reason: No character selected - file marked as 'Not Selected'")
+                    print("\n📄 Skipping file: {}".format(os.path.basename(maya_file)))
+                    print("🚫 Reason: No character selected - file marked as 'Not Selected'")
                     results['skipped'] = results.get('skipped', 0) + 1
                     continue
                 
                 # Filter out "Not Selected" characters and only process selected ones
                 selected_characters = [char for char in file_characters if char != "Not Selected"]
                 if not selected_characters:
-                    print(f"\n📄 Skipping file: {os.path.basename(maya_file)}")
-                    print(f"🚫 Reason: No valid characters selected for export")
+                    print("\n📄 Skipping file: {}".format(os.path.basename(maya_file)))
+                    print("🚫 Reason: No valid characters selected for export")
                     results['skipped'] = results.get('skipped', 0) + 1
                     continue
                 
-                print(f"\n📄 Processing file: {os.path.basename(maya_file)}")
-                print(f"🎭 Characters to export: {', '.join(selected_characters)}")
+                print("\n📄 Processing file: {}".format(os.path.basename(maya_file)))
+                print("🎭 Characters to export: {}".format(', '.join(selected_characters)))
                 
                 file_success_count = 0
                 file_total_count = len(selected_characters)
@@ -1655,19 +1673,19 @@ class MayaAlembicExporter:
                 # Update overall success/failed counts
                 if file_success_count == file_total_count:
                     results['success'] += 1
-                    print(f"✅ File completed successfully: {file_success_count}/{file_total_count} characters exported")
+                    print("✅ File completed successfully: {}/{} characters exported".format(file_success_count, file_total_count))
                 elif file_success_count > 0:
                     results['success'] += 1  # Partial success still counts as file processed
-                    print(f"⚠️ File partially completed: {file_success_count}/{file_total_count} characters exported")
+                    print("⚠️ File partially completed: {}/{} characters exported".format(file_success_count, file_total_count))
                 else:
                     results['failed'] += 1
-                    print(f"❌ File failed: 0/{file_total_count} characters exported")
+                    print("❌ File failed: 0/{} characters exported".format(file_total_count))
                     
             except Exception as e:
                 # Normalize file path for consistent lookup
                 normalized_file = os.path.normpath(maya_file)
                 file_characters = self.file_character_mapping.get(normalized_file, ["Not Selected"])
-                print(f"✗ Unexpected error processing {maya_file}: {e}")
+                print("✗ Unexpected error processing {}: {}".format(maya_file, e))
                 results['failed'] += 1
                 for character in file_characters:
                     if character != "Not Selected":  # Only record errors for selected characters
@@ -1682,48 +1700,48 @@ class MayaAlembicExporter:
         Args:
             results (dict): Results from batch_export
         """
-        print(f"\n{'='*60}")
+        print("\n{}".format('='*60))
         print("EXPORT SUMMARY")
-        print(f"{'='*60}")
+        print("{}".format('='*60))
         total_processed = results['success'] + results['failed']
         skipped_count = results.get('skipped', 0)
-        print(f"Total files processed: {total_processed}")
-        print(f"Successful exports: {results['success']}")
-        print(f"Failed exports: {results['failed']}")
+        print("Total files processed: {}".format(total_processed))
+        print("Successful exports: {}".format(results['success']))
+        print("Failed exports: {}".format(results['failed']))
         if skipped_count > 0:
-            print(f"Skipped files (Not Selected): {skipped_count}")
+            print("Skipped files (Not Selected): {}".format(skipped_count))
         
         if results['files']:
-            print(f"\nDetailed Results:")
+            print("\nDetailed Results:")
             for file_result in results['files']:
                 status_icon = "✓" if file_result['status'] == 'success' else "✗"
                 file_name = os.path.basename(file_result['file'])
-                print(f"  {status_icon} {file_name} - {file_result['status']}")
+                print("  {} {} - {}".format(status_icon, file_name, file_result['status']))
                 if 'error' in file_result:
-                    print(f"    Error: {file_result['error']}")
+                    print("    Error: {}".format(file_result['error']))
 
 
 def main():
     """Main function to run the Alembic exporter."""
     print("Maya Alembic Animation Exporter")
     print("=" * 50)
-    print(f"Script started at: {datetime.now()}")
-    print(f"Current working directory: {os.getcwd()}")
-    print(f"Script file location: {__file__}")
+    print("Script started at: {}".format(datetime.now()))
+    print("Current working directory: {}".format(os.getcwd()))
+    print("Script file location: {}".format(__file__))
     
     # Check if config.py exists
     config_path = os.path.join(os.path.dirname(__file__), 'config.py')
-    print(f"Looking for config at: {config_path}")
-    print(f"Config file exists: {os.path.exists(config_path)}")
+    print("Looking for config at: {}".format(config_path))
+    print("Config file exists: {}".format(os.path.exists(config_path)))
     
     # Import configuration
     try:
         import config
         print("✓ Configuration loaded from config.py")
-        print(f"Source directory: {getattr(config, 'SOURCE_DIRECTORY', 'NOT SET')}")
-        print(f"Output directory: {getattr(config, 'OUTPUT_DIRECTORY', 'NOT SET')}")
+        print("Source directory: {}".format(getattr(config, 'SOURCE_DIRECTORY', 'NOT SET')))
+        print("Output directory: {}".format(getattr(config, 'OUTPUT_DIRECTORY', 'NOT SET')))
     except ImportError as e:
-        print(f"✗ Could not import config.py: {e}")
+        print("✗ Could not import config.py: {}".format(e))
         print("Using default settings")
         # Fallback to default settings
         class config:
@@ -1749,7 +1767,7 @@ def main():
     # Apply recursive search setting
     if hasattr(config, 'RECURSIVE_SEARCH'):
         exporter.recursive_search = config.RECURSIVE_SEARCH
-        print(f"✓ Recursive search: {'enabled' if config.RECURSIVE_SEARCH else 'disabled'}")
+        print("✓ Recursive search: {}".format('enabled' if config.RECURSIVE_SEARCH else 'disabled'))
     else:
         exporter.recursive_search = True  # Default to recursive search
         print("✓ Recursive search: enabled (default)")
@@ -1758,12 +1776,12 @@ def main():
     if hasattr(config, 'OVERRIDE_START_FRAME') and hasattr(config, 'OVERRIDE_END_FRAME'):
         exporter.override_start_frame = config.OVERRIDE_START_FRAME
         exporter.override_end_frame = config.OVERRIDE_END_FRAME
-        print(f"✓ Separate frame overrides - Start: {config.OVERRIDE_START_FRAME}, End: {config.OVERRIDE_END_FRAME}")
+        print("✓ Separate frame overrides - Start: {}, End: {}".format(config.OVERRIDE_START_FRAME, config.OVERRIDE_END_FRAME))
     elif hasattr(config, 'OVERRIDE_TIMELINE'):
         # Legacy support - apply to both start and end
         exporter.override_start_frame = config.OVERRIDE_TIMELINE
         exporter.override_end_frame = config.OVERRIDE_TIMELINE
-        print(f"✓ Legacy timeline override: {config.OVERRIDE_TIMELINE} (applied to both start and end)")
+        print("✓ Legacy timeline override: {} (applied to both start and end)".format(config.OVERRIDE_TIMELINE))
     else:
         print("✓ No timeline override settings found, using defaults")
     
@@ -1781,17 +1799,17 @@ def main():
     try:
         if hasattr(config, 'NAME_MATCHING_MODE'):
             exporter.name_matching_mode = str(config.NAME_MATCHING_MODE)
-            print(f"✓ Name matching mode: {exporter.name_matching_mode}")
+            print("✓ Name matching mode: {}".format(exporter.name_matching_mode))
         if hasattr(config, 'FUZZY_MATCH_THRESHOLD'):
             exporter.fuzzy_threshold = float(config.FUZZY_MATCH_THRESHOLD)
-            print(f"✓ Fuzzy match threshold: {exporter.fuzzy_threshold}")
+            print("✓ Fuzzy match threshold: {}".format(exporter.fuzzy_threshold))
         # Cross-character search: when enabled, disable scoping to character hierarchy
         if hasattr(config, 'CROSS_CHARACTER_SEARCH'):
             cross = bool(getattr(config, 'CROSS_CHARACTER_SEARCH'))
             exporter.scope_match_to_character = not cross
-            print(f"✓ Cross-character search: {'enabled' if cross else 'disabled'} (scoping {'off' if cross else 'on'})")
+            print("✓ Cross-character search: {} (scoping {})".format('enabled' if cross else 'disabled', 'off' if cross else 'on'))
     except Exception as e:
-        print(f"⚠ Failed to apply name matching settings: {e}")
+        print("⚠ Failed to apply name matching settings: {}".format(e))
     
     # Apply per-file character mapping if available
     if hasattr(config, 'FILE_CHARACTER_MAPPING'):
@@ -1817,10 +1835,10 @@ def main():
                 if (idx % workers_total) + 1 == worker_id:
                     sharded[k] = normalized_mapping[k]
             exporter.file_character_mapping = sharded
-            print(f"✓ Worker {worker_id}/{workers_total}: assigned {len(sharded)}/{len(keys)} files")
+            print("✓ Worker {}/{}: assigned {}/{} files".format(worker_id, workers_total, len(sharded), len(keys)))
         else:
             exporter.file_character_mapping = normalized_mapping
-            print(f"✓ Per-file character mapping loaded with {len(config.FILE_CHARACTER_MAPPING)} entries")
+            print("✓ Per-file character mapping loaded with {} entries".format(len(config.FILE_CHARACTER_MAPPING)))
     else:
         exporter.file_character_mapping = {}
         print("✓ No per-file character mapping found, using global character settings")
@@ -1828,7 +1846,7 @@ def main():
     # Apply character definitions if available
     if hasattr(config, 'CHARACTER_DEFINITIONS'):
         exporter.character_definitions = config.CHARACTER_DEFINITIONS
-        print(f"✓ Character definitions loaded: {list(config.CHARACTER_DEFINITIONS.keys())}")
+        print("✓ Character definitions loaded: {}".format(list(config.CHARACTER_DEFINITIONS.keys())))
     else:
         exporter.character_definitions = {}
         print("✓ No character definitions found, using auto-detection")
@@ -1836,16 +1854,16 @@ def main():
     # Set specific objects if configured
     if hasattr(config, 'CHARACTER_OBJECTS') and config.CHARACTER_OBJECTS:
         exporter.objects_to_export = config.CHARACTER_OBJECTS
-        print(f"✓ Using character-specific objects: {config.CHARACTER_OBJECTS}")
+        print("✓ Using character-specific objects: {}".format(config.CHARACTER_OBJECTS))
     elif hasattr(config, 'SPECIFIC_OBJECTS') and config.SPECIFIC_OBJECTS:
         exporter.objects_to_export = config.SPECIFIC_OBJECTS
-        print(f"✓ Using legacy specific objects: {config.SPECIFIC_OBJECTS}")
+        print("✓ Using legacy specific objects: {}".format(config.SPECIFIC_OBJECTS))
     else:
         print("✓ No specific objects configured, will use auto-detection")
     
-    print(f"Source directory: {config.SOURCE_DIRECTORY}")
-    print(f"Output directory: {config.OUTPUT_DIRECTORY}")
-    print(f"Frame range: {config.START_FRAME} - {config.END_FRAME}")
+    print("Source directory: {}".format(config.SOURCE_DIRECTORY))
+    print("Output directory: {}".format(config.OUTPUT_DIRECTORY))
+    print("Frame range: {} - {}".format(config.START_FRAME, config.END_FRAME))
     
     # Run batch export
     results = exporter.batch_export()
@@ -1853,7 +1871,7 @@ def main():
     # Print summary
     exporter.print_summary(results)
     
-    print(f"\nExport completed at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print("\nExport completed at: {}".format(datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
 
 
 if __name__ == "__main__":

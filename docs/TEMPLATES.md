@@ -1,10 +1,16 @@
 # Houdini Template Contract
 
+> HIP templates are **not** kept in this repository. They are production
+> assets, and the repository is public. Keep them on the share (for this show,
+> `D:\Production\Templates`) and point the batch at them with `--templates`, or set the
+> HIP templates folder on the Simulate screen. `houdini/Templates/` is
+> gitignored so a local working copy never gets committed.
+
 The Alembic character token must match a HIP filename:
 
 ```text
-SQ24_Shot23_Inspector_Detective_180F.abc
-houdini/Templates/Inspector_Detective.hip
+SQ13_Shot01_Player01_24F.abc
+houdini/Templates/Player01.hip
 ```
 
 Matching is case-insensitive.
@@ -26,9 +32,9 @@ Expected production nodes:
 ## Supported Filenames
 
 ```text
-SQ04_Shot01_Chef200F.abc
-SQ04_Shot01_Chef_200F.abc
-SQ04_Shot01_Chef_200.abc
+SQ13_Shot01_Player01_24F.abc
+SQ13_Shot05_Player01_75F.abc
+SQ13_Shot05_Player01_75.abc
 SQ04_Shot02_Mr_Incredible_150.abc
 ```
 

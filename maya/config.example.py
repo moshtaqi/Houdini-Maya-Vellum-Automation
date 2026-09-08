@@ -1,9 +1,13 @@
 ﻿# Maya Alembic Exporter Configuration
+# -*- coding: utf-8 -*-
 # Repository-safe default configuration
+
+from __future__ import unicode_literals
 
 # Directories
 SOURCE_DIRECTORY = r""
 OUTPUT_DIRECTORY = r""
+MAYA_PATH = r"C:\Program Files\Autodesk\Maya2020\bin"
 
 # File Search Settings
 RECURSIVE_SEARCH = True
@@ -24,179 +28,128 @@ CHARACTER_NAME = ""
 # ==============================
 # Define different characters and their specific objects
 CHARACTER_DEFINITIONS = {
-    "Sidekick": {
+    # --- Soccer sequence ---------------------------------------------------
+    # Object lists mirror the selection shelf buttons in
+    # maya/2020/prefs/shelves/shelf_Custom.mel, in the same order, so an
+    # export selects exactly what clicking the shelf button selects.
+    # Note that the rig namespaces do not match these character names
+    # (Hero_Rig_FN -> HeroSoccer, SoccerPlayer02_Rig_FN -> Player02),
+    # which is why each entry carries an explicit detection pattern.
+    "HeroSoccer": {
         "objects": [
+            "Hero_Rig_FN:Shirt_Low",
+            "Hero_Rig_FN:Shorts_Low",
+            "Hero_Rig_FN:ArmBand_Low",
+            "Hero_Rig_FN:Sticky_Main_Bl",
+            "Hero_Rig_FN:Socks_Low",
+            "Hero_Rig_FN:Shoes_Low",
         ],
         "detection_patterns": [
-            "Sidekick:*",
-            "*Sidekick*",
+            "Hero_Rig_FN:*",
         ]
     },
-    "Museum Guard": {
+    "SidekickSoccer": {
         "objects": [
-            "MuseumGuard_Rig_FN:MuseumGuard_vest",
-            "MuseumGuard_Rig_FN:MuseumGuard_suit",
-            "MuseumGuard_Rig_FN:MuseumGuard_coat_button",
-            "MuseumGuard_Rig_FN:MuseumGuard_Bow_tie",
-            "MuseumGuard_Rig_FN:MuseumGuard_Shirt",
-            "MuseumGuard_Rig_FN:Body_Geo",
-            "MuseumGuard_Rig_FN:MuseumGuard_Pants3",
-            "MuseumGuard_Rig_FN:MuseumGuard_socks",
-            "MuseumGuard_Rig_FN:MuseumGuard_shoe",
-            "MuseumGuard_Rig_FN:MuseumGuard_Vest_button",
+            "Sidekick_Rig_FN:Socks",
+            "Sidekick_Rig_FN:Body_Geo",
+            "Sidekick_Rig_FN:Shorts",
+            "Sidekick_Rig_FN:Shirt1",
+            "Sidekick_Rig_FN:Shoes",
         ],
         "detection_patterns": [
+            "Sidekick_Rig_FN:*",
         ]
     },
-    "Blake": {
+    "StrikerSoccer": {
         "objects": [
-            "Blake_Rig_FN:Blake_Boot",
-            "Blake_Rig_FN:Blake_Pants",
-            "Blake_Rig_FN:Blake_coat",
-            "Blake_Rig_FN:Blake_Buttom",
-            "Blake_Rig_FN:Blake_shirt",
-            "Blake_Rig_FN:Blake_Tie",
-            "Blake_Rig_FN:Body_Geo",
+            "Striker_Rig_FN:Shirt",
+            "Striker_Rig_FN:Shorts",
+            "Striker_Rig_FN:Body_Geo",
+            "Striker_Rig_FN:Sleeves_Low",
+            "Striker_Rig_FN:Necklace_Low",
+            "Striker_Rig_FN:Shoes",
+            "Striker_Rig_FN:Socks_Low",
         ],
         "detection_patterns": [
+            "Striker_Rig_FN:*",
         ]
     },
-    "Elder": {
+    "WingerSoccer": {
         "objects": [
-            "Elder_Rig_FN:Elder_Pants1",
-            "Elder_Rig_FN:Elder_Men_s_coat",
-            "Elder_Rig_FN:Body_Geo",
-            "Elder_Rig_FN:Elder_men_shirt",
-            "Elder_Rig_FN:Elder_polySurface10",
-            "Elder_Rig_FN:Elder_belt",
-            "Elder_Rig_FN:Elder_buckle",
-            "Elder_Rig_FN:Elder_Shirt_s_button",
-            "Elder_Rig_FN:Elder_Bow_tie",
-            "Elder_Rig_FN:Elder_polySurface21",
-            "Elder_Rig_FN:Elder_socks",
-            "Elder_Rig_FN:Elder_polySurface20",
+            "Winger_Rig_FN:Shorts_Low",
+            "Winger_Rig_FN:Shirt_Low",
+            "Winger_Rig_FN:Sleeves_Low",
+            "Winger_Rig_FN:Socks_Low",
+            "Winger_Rig_FN:Shoes_Low",
+            "Winger_Rig_FN:Body_Geo",
         ],
         "detection_patterns": [
+            "Winger_Rig_FN:*",
         ]
     },
-    "Detective_Suit": {
+    "CaptainSoccer": {
         "objects": [
-            "Detective_Rig_FN:Shoes_Low",
-            "Detective_Rig_FN:Pants_Low",
-            "Detective_Rig_FN:Body_Geo",
-            "Detective_Rig_FN:Jacket_Low",
-            "Detective_Rig_FN:Jacket_Buttons_Low",
-            "Detective_Rig_FN:Jacket_Pockets_Low",
-            "Detective_Rig_FN:Tie_Low",
-            "Detective_Rig_FN:Shirt_Low",
-            "Detective_Rig_FN:Hat_Low",
+            # Full DAG path: "Shirt" is ambiguous inside this rig, so the
+            # shelf disambiguates it through Clothes_Grp. objExists() accepts
+            # the path as-is; keep NAME_MATCHING_MODE on "exact" for Captain or
+            # a looser mode may resolve the wrong Shirt.
+            "Captain_Rig_FN:Clothes_Grp|Captain_Rig_FN:Shirt",
+            "Captain_Rig_FN:Shorts_Low",
+            "Captain_Rig_FN:Body_Geo",
+            "Captain_Rig_FN:Socks_Low",
+            "Captain_Rig_FN:Shoes_Low",
         ],
         "detection_patterns": [
+            "Captain_Rig_FN:*",
         ]
     },
-    "Soheil": {
+    "Player02": {
         "objects": [
-            "Soheil_Rig_FN:Coat01_low",
-            "Soheil_Rig_FN:Shirt01_low",
-            "Soheil_Rig_FN:Body_Geo",
-            "Soheil_Rig_FN:Soheil_Mustache",
-            "Soheil_Rig_FN:Button02_low",
-            "Soheil_Rig_FN:trousers01_low",
+            "SoccerPlayer02_Rig_FN:Body_Geo",
+            "SoccerPlayer02_Rig_FN:Socks",
+            "SoccerPlayer02_Rig_FN:Shorts",
+            "SoccerPlayer02_Rig_FN:Shirt",
+            "SoccerPlayer02_Rig_FN:Shoes",
         ],
         "detection_patterns": [
+            "SoccerPlayer02_Rig_FN:*",
         ]
     },
-    "MinisterSecretary": {
+    "Player01": {
         "objects": [
-            "MinisterSecretary_Rig_FN:MinisterSecretary_College_shoes",
-            "MinisterSecretary_Rig_FN:Body_Geo",
-            "MinisterSecretary_Rig_FN:MinisterSecretary_suit",
-            "MinisterSecretary_Rig_FN:MinisterSecretary_bow_tie",
-            "MinisterSecretary_Rig_FN:MinisterSecretary_Shirt",
-            "MinisterSecretary_Rig_FN:MinisterSecretary_Pants",
-            "MinisterSecretary_Rig_FN:MinisterSecretary_Button04",
+            "SoccerPlayer01_Rig_FN:Shorts_Low",
+            "SoccerPlayer01_Rig_FN:Body_Geo",
+            "SoccerPlayer01_Rig_FN:Shirt_Low",
+            "SoccerPlayer01_Rig_FN:Socks_Low",
+            "SoccerPlayer01_Rig_FN:Shoes_Low",
         ],
         "detection_patterns": [
+            "SoccerPlayer01_Rig_FN:*",
         ]
     },
-    "Chef_Chef": {
+    "Player07": {
         "objects": [
-            "Chef_Rig_FN:Shirt_low",
-            "Chef_Rig_FN:Trousers_low",
-            "Chef_Rig_FN:Body_Geo",
-            "Chef_Rig_FN:Belt_low",
-            "Chef_Rig_FN:Button_low",
-            "Chef_Rig_FN:shoes_low1",
+            "SoccerPlayer07_Rig_FN:Shoes",
+            "SoccerPlayer07_Rig_FN:Socks_Low",
+            "SoccerPlayer07_Rig_FN:Body_Geo",
+            "SoccerPlayer07_Rig_FN:Shorts",
+            "SoccerPlayer07_Rig_FN:Shirt",
         ],
         "detection_patterns": [
+            "SoccerPlayer07_Rig_FN:*",
         ]
     },
-    "Rookie": {
+    "Player08": {
         "objects": [
-            "Rookie_Rig_FN:Rookie_Shoes_Low",
-            "Rookie_Rig_FN:Rookie_Pants_Low",
-            "Rookie_Rig_FN:Rookie_LabCoat_Low",
-            "Rookie_Rig_FN:Rookie_Shirt_Low",
-            "Rookie_Rig_FN:Rookie_Belt_Low",
-            "Rookie_Rig_FN:Body_Geo",
+            "SoccerPlayer08_Rig_FN:Shirt_Low",
+            "SoccerPlayer08_Rig_FN:Shorts_Low",
+            "SoccerPlayer08_Rig_FN:Body_Geo",
+            # This rig names its socks and shoes _Geo rather than _Low.
+            "SoccerPlayer08_Rig_FN:Sh_Geo",
+            "SoccerPlayer08_Rig_FN:Shoes_Geo",
         ],
         "detection_patterns": [
-        ]
-    },
-    "Inspector_Suit": {
-        "objects": [
-            "Inspector_Rig_FN:Shifer_Shoes",
-            "Inspector_Rig_FN:Pants_Low",
-            "Inspector_Rig_FN:Jacket_Low",
-            "Inspector_Rig_FN:Belt_Low",
-            "Inspector_Rig_FN:Belt_Buckle_Low",
-            "Inspector_Rig_FN:Suit_Button_Low",
-            "Inspector_Rig_FN:Vest_Low",
-            "Inspector_Rig_FN:Vest_Buttons_Low",
-            "Inspector_Rig_FN:Body_Geo",
-            "Inspector_Rig_FN:Shirt_ss",
-            "Inspector_Rig_FN:Tie_Low",
-        ],
-        "detection_patterns": [
-        ]
-    },
-    "Inspector_Detective": {
-        "objects": [
-            "Inspector_Rig_FN1:TrenchCoat_Low",
-            "Inspector_Rig_FN1:Leather_Belt_Low",
-            "Inspector_Rig_FN1:Body_Geo",
-            "Inspector_Rig_FN1:Jeans_Low",
-            "Inspector_Rig_FN1:ShoeUpper_Low",
-            "Inspector_Rig_FN1:Shirt_Fit",
-            "Inspector_Rig_FN1:ShoeSole_Low",
-            "PolaroidCamera_Rig_FN:Camera_geo",
-            "PolaroidCamera_Rig_FN:Wire_geo",
-        ],
-        "detection_patterns": [
-        ]
-    },
-    "Chef_Detective": {
-        "objects": [
-            "Chef_Rig_FN:shoes_low",
-            "Chef_Rig_FN:Trousers01_high",
-            "Chef_Rig_FN:Belt03_low",
-            "Chef_Rig_FN:Belt05_low",
-            "Chef_Rig_FN:Coat02_low",
-            "Chef_Rig_FN:Body_Geo",
-            "Chef_Rig_FN:Dress06_low",
-            "Chef_Rig_FN:Button01_low",
-            "Chef_Rig_FN:Belt04_low",
-        ],
-        "detection_patterns": [
-        ]
-    },
-    "Chef_Robe": {
-        "objects": [
-            "Chef_Rig_FN:Body_Geo",
-            "Chef_Rig_FN:MainSuit_LP",
-            "Chef_Rig_FN:FabricBelt_LP",
-        ],
-        "detection_patterns": [
+            "SoccerPlayer08_Rig_FN:*",
         ]
     },
 }
@@ -224,15 +177,7 @@ CHARACTER_ROOT_PATTERNS = [
 
 # Specific Objects to Export (legacy - now uses CHARACTER_DEFINITIONS)
 # This will be automatically set based on SELECTED_CHARACTER
-SPECIFIC_OBJECTS = CHARACTER_DEFINITIONS.get(SELECTED_CHARACTER, {}).get("objects", [
-    "Rival_With_Bag_Rig_FN:Pants",
-    "Rival_With_Bag_Rig_FN:Rival_Shirt2",
-    "Rival_With_Bag_Rig_FN:Rival_Vest",
-    "Rival_With_Bag_Rig_FN:bodyKif_geo",
-    "Rival_With_Bag_Rig_FN:band_geo",
-    "Rival_With_Bag_Rig_FN:Body_Geo",
-    "Rival_With_Bag_Rig_FN:Rival_Shoes",
-])
+SPECIFIC_OBJECTS = CHARACTER_DEFINITIONS.get(SELECTED_CHARACTER, {}).get("objects", [])
 
 # Auto-detection Settings
 AUTO_DETECT_CHARACTERS = True
@@ -259,4 +204,3 @@ FUZZY_MATCH_THRESHOLD = 0.4
 # If True, name matching is allowed to select nodes outside the selected character's hierarchy.
 # If False (default), matches are scoped to the character to avoid cross-character leakage.
 CROSS_CHARACTER_SEARCH = True
-

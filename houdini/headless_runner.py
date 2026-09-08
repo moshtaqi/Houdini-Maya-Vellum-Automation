@@ -155,8 +155,12 @@ def process_file(
         hou.setFrame(start_frame)
         blendshapes = hou.node("/obj/alembic1/blendshapes1")
         if blendshapes is not None:
-            blendshapes.bypass(True)
-            blendshapes.bypass(False)
+            # Toggling forces a recook, but the template's own setting has to
+            # come back. Some characters ship this node deliberately bypassed;
+            # forcing it on silently thickens the delivered cloth.
+            was_bypassed = blendshapes.isBypassed()
+            blendshapes.bypass(not was_bypassed)
+            blendshapes.bypass(was_bypassed)
         else:
             log("  [WARNING] Node '/obj/alembic1/blendshapes1' not found; refresh skipped.")
 

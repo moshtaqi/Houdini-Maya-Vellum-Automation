@@ -1,6 +1,7 @@
 # Cinematic Vellum Automation
 
-A unified PyQt6 command deck for a headless Maya-to-Houdini cloth pipeline.
+A unified PyQt6 command deck for a headless Maya-to-Houdini cloth pipeline,
+including a Python 2.7-compatible worker for Maya 2020.
 
 The application extracts character Alembics from Maya scenes through
 `mayapy`, then matches those Alembics to character-specific Houdini templates
@@ -8,29 +9,34 @@ and runs Vellum caching/export through `hython`.
 
 ## Highlights
 
+- Four stages in one window -- Overview, Extract, Simulate, Review -- with a
+  sidebar that reports each stage's live status and both DCC runtimes.
 - Guided Maya workflow: configure, build the shot queue, export, and review.
 - Per-shot multi-character assignments with import/export support.
 - Timeline detection, manual frame overrides, object matching, and parallel
   Maya workers.
 - Houdini template matching, dry runs, Vellum caching, final Alembic output,
   progress monitoring, and process cancellation.
-- A single responsive PyQt6 interface; Maya and Houdini execute out-of-process.
-- Bundled Comfortaa UI font and font-based minimal icons.
+- Maya and Houdini execute out-of-process, so the interface stays responsive.
+- One shared design system in `ui/`, so the shell and both DCC workspaces are
+  the same product rather than three that happen to ship together.
 
 ## Requirements
 
 - Windows 10 or 11.
-- Python 3.11+ for the desktop interface.
-- Autodesk Maya with `mayapy.exe` and the Alembic plugins.
+- Python 3.11+ for the desktop interface (not Maya's embedded Python).
+- Autodesk Maya 2020 or newer with `mayapy.exe` and the Alembic plugins.
+  Maya 2020's Python 2.7 and newer Maya Python 3 runtimes are both supported.
 - SideFX Houdini with `hython.exe`.
 
-The defaults target Maya 2025 and Houdini 21.0.440. Paths can be adjusted; see
-[docs/SETUP.md](docs/SETUP.md).
+Maya defaults to 2020; Houdini is detected from the newest install
+found. Paths can be adjusted; see [docs/SETUP.md](docs/SETUP.md).
 
 ## Quick Start
 
 ```powershell
 setup.bat
+maya\run_exporter.bat --check
 run.bat
 ```
 
@@ -41,8 +47,13 @@ run.bat
 
 ```text
 .
-├── app.py
-├── assets/fonts/
+├── app.py                     shell: navigation, pages, DCC processes
+├── ui/
+│   ├── theme.py               design tokens and the one style sheet
+│   └── widgets.py             shared components
+├── assets/
+│   ├── fonts/                 bundled brand face
+│   └── icons/                 SVGs for style-sheet sub-controls
 ├── houdini/
 │   ├── headless_runner.py
 │   └── Templates/
@@ -82,19 +93,31 @@ The Houdini runner tests mock `hou`, so they do not require Houdini.
 ## Documentation
 
 - [Setup and runtime paths](docs/SETUP.md)
+- [Design system and UI conventions](docs/DESIGN_SYSTEM.md)
+- [Maya 2020 compatibility and maintenance](docs/MAYA_2020_COMPATIBILITY.md)
 - [Architecture and data flow](docs/ARCHITECTURE.md)
 - [Houdini template contract](docs/TEMPLATES.md)
+- [Camera flipbooks](docs/FLIPBOOKS.md)
+- [Proposed guard: template state round-trip](docs/PROPOSED_GUARDS.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 - [Change history](CHANGELOG.md)
 
 ## Third-Party Assets
 
-- Comfortaa is bundled under the SIL Open Font License. See
-  `assets/fonts/OFL.txt`.
-- QtAwesome supplies font-based icons at runtime.
+- Comfortaa is bundled under the SIL Open Font License and is used for the
+  wordmark only. See `assets/fonts/OFL.txt`. The interface itself uses the
+  system UI face (Segoe UI Variable on Windows 11) and Cascadia Mono for
+  paths, node names, and logs.
+- QtAwesome supplies action icons at runtime, with Qt's standard icon set as
+  the fallback if it is not installed.
 
 ## Before Publishing Publicly
 
-The HIP templates are binary production assets. Confirm that you have the
-right to publish their embedded geometry, networks, textures, and references.
+HIP templates are no longer kept here. They are binary production assets and
+this repository is public, so `houdini/Templates/` is gitignored; keep the
+templates on the share and point `--templates` at them.
+
+Note that templates committed before this policy remain reachable in earlier
+history. Removing them from the published history needs a rewrite and a force
+push, which has not been done.

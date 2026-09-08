@@ -10,24 +10,39 @@ PyQt6 and QtAwesome. The environment is ignored by Git.
 The default runner expects:
 
 ```text
-C:\Program Files\Autodesk\Maya2025\bin\mayapy.exe
+C:\Program Files\Autodesk\Maya2020\bin\mayapy.exe
+```
+
+Validate the embedded Python syntax, Maya startup, and both Alembic plugins
+without opening a production scene:
+
+```powershell
+maya\run_exporter.bat --check
 ```
 
 Override it for a shell session:
 
 ```powershell
-$env:MAYA_PATH = "C:\Program Files\Autodesk\Maya2026\bin"
+$env:MAYA_PATH = "C:\Program Files\Autodesk\Maya2025\bin"
 run.bat
 ```
 
-Maya must provide the `AbcExport` and `AbcImport` plugins.
+The Maya Installation field on the Extract screen is passed to every export
+worker as `MAYA_PATH`; changing the field therefore changes the `mayapy.exe`
+that actually runs. Maya must provide the `AbcExport` and `AbcImport` plugins.
+
+Maya 2020 embeds Python 2.7. The desktop Command Deck still runs under Python
+3.11+ and PyQt6; only `maya/maya_alembic_exporter.py` and its generated config
+are loaded by Maya's Python. The exporter uses `maya.cmds`, not PyMEL.
 
 ## Houdini
 
-The default is:
+The Simulate screen defaults to the highest-numbered Houdini installed
+under the SideFX program folder, so an upgrade is picked up without
+editing anything:
 
 ```text
-C:\Program Files\Side Effects Software\Houdini 21.0.440\bin\hython.exe
+C:\Program Files\Side Effects Software\Houdini <version>\bin\hython.exe
 ```
 
 Change the path from the Simulate screen. It is saved in `settings.json`.

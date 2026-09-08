@@ -18,8 +18,10 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 import subprocess
-import threading
 import time
+
+MAYA_PATH_OVERRIDE = os.environ.get("MAYA_PATH")
+DEFAULT_MAYA_BIN = MAYA_PATH_OVERRIDE or r"C:\Program Files\Autodesk\Maya2020\bin"
 
 try:
     from PyQt6.QtWidgets import (
@@ -27,17 +29,80 @@ try:
         QGridLayout, QLabel, QLineEdit, QPushButton, QTextEdit, QCheckBox,
         QSpinBox, QGroupBox, QFileDialog, QProgressBar, QTabWidget,
     QListWidget, QListWidgetItem, QMessageBox, QComboBox, QFrame,
-    QSizePolicy, QSpacerItem,
     QInputDialog, QTableWidget, QTableWidgetItem, QAbstractItemView,
     QHeaderView, QMenu, QScrollArea, QDialog, QDialogButtonBox, QSplitter
     )
     from PyQt6.QtCore import QThread, pyqtSignal, Qt, QTimer, QEvent, QObject
     from PyQt6.QtWidgets import QAbstractSpinBox
-    from PyQt6.QtGui import QFont, QPixmap, QIcon
+    from PyQt6.QtGui import QFont
 except ImportError:
     print("Error: PyQt6 not found. Please install PyQt6:")
     print("pip install PyQt6")
     sys.exit(1)
+
+# The shared design system lives at the repository root. Appearance is defined
+# there and only there: this file names its widgets and never colours them.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ui import theme as T  # noqa: E402
+from ui.widgets import (  # noqa: E402
+    Tag,
+    attach_empty_state,
+    configure_table,
+    fixed_column,
+    hrule,
+    status_cell,
+)
+
+PAGE_MARGIN = T.PAGE_MARGIN
+GAP = T.SPACE_3
+LABEL_COLUMN = 118
+
+
+def field_label(text, tip=""):
+    """A right-hand-column form label."""
+    label = QLabel(text)
+    label.setObjectName("fieldLabel")
+    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    if tip:
+        label.setToolTip(tip)
+    return label
+
+
+def path_edit(placeholder=""):
+    """A line edit for a filesystem path.
+
+    Mono, because these are read token by token when a share is wrong, and
+    self-tooltipping, because a production path is longer than any field it
+    will ever fit in.
+    """
+    edit = QLineEdit()
+    edit.setProperty("role", "path")
+    edit.setPlaceholderText(placeholder)
+    edit.textChanged.connect(lambda value, e=edit: e.setToolTip(value or e.placeholderText()))
+    return edit
+
+
+def field_hint(text):
+    """A caption that explains a control without repeating its label."""
+    label = QLabel(text)
+    label.setObjectName("hint")
+    label.setWordWrap(True)
+    return label
+
+
+def cell_tag(table, row, column):
+    """The :class:`Tag` inside a status cell, or ``None``."""
+    holder = table.cellWidget(row, column)
+    return getattr(holder, "tag", None)
+
+
+def cell_tone(table, row, column):
+    """The tone of a status cell -- ``ok``, ``danger``, ``running``, ..."""
+    tag = cell_tag(table, row, column)
+    return tag.property("tone") if tag is not None else None
 
 class ExportWorker(QThread):
     """Worker thread for running the Maya export process using run_exporter.bat"""
@@ -303,1142 +368,663 @@ class MayaAlembicExporterGUI(QMainWindow):
         self.load_settings()
         
     def init_ui(self):
-        """Initialize the user interface"""
+        """Build the three-step workspace.
+
+        The Command Deck shell embeds this widget and supplies the page title,
+        the run controls and the step switcher, so nothing here draws chrome of
+        its own. Run standalone it still works: the tab bar is visible and the
+        status line sits at the foot of the window.
+        """
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
-        
-        # Main layout
+
         main_layout = QVBoxLayout(central_widget)
-        
-        # Title
-        title = QLabel("Maya Alembic Animation Exporter")
-        title_font = QFont()
-        title_font.setPointSize(16)
-        title_font.setBold(True)
-        title.setFont(title_font)
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        main_layout.addWidget(title)
-        
-        # Create tabs
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+
         tab_widget = QTabWidget()
-        main_layout.addWidget(tab_widget)
-        
-        # Settings Tab
-        settings_tab = self.create_settings_tab()
-        tab_widget.addTab(settings_tab, "Settings")
-        
-        # Export Tab
-        export_tab = self.create_export_tab()
-        tab_widget.addTab(export_tab, "Export")
-        
-        # Results Tab
-        results_tab = self.create_results_tab()
-        tab_widget.addTab(results_tab, "Results")
-        
-        # Status bar
-        self.status_label = QLabel("Ready")
+        tab_widget.setObjectName("workspaceTabs")
+        main_layout.addWidget(tab_widget, 1)
+
+        tab_widget.addTab(self.create_settings_tab(), "Configure")
+        tab_widget.addTab(self.create_export_tab(), "Shot queue")
+        tab_widget.addTab(self.create_results_tab(), "Results")
+
+        # Live feedback. The shell lifts this into its guide bar; standalone it
+        # stays here as the window's status line.
+        self.status_label = QLabel("Scan for Maya files to begin.")
+        self.status_label.setObjectName("hint")
+        self.status_label.setContentsMargins(PAGE_MARGIN, 6, PAGE_MARGIN, 6)
         main_layout.addWidget(self.status_label)
-        
+
     def create_settings_tab(self):
-        """Create the settings configuration tab with enhanced styling"""
+        """Everything that has to be true before a shot can be exported.
+
+        Two columns rather than one long stack: the left column is the run
+        configuration a TD sets once per show, the right column is the
+        character library they edit per shot. On a 1080p workstation both fit
+        without scrolling, which is the point.
+        """
         tab = QWidget()
-        tab.setStyleSheet("""
-            QWidget {
-                background-color: #2b2b2b;
-                color: #ffffff;
-            }
-        """)
-        
-        # Main scroll area for better organization
+
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll_area.setStyleSheet("""
-            QScrollArea {
-                border: none;
-                background-color: #2b2b2b;
-            }
-        """)
-        
+
         scroll_widget = QWidget()
-        layout = QVBoxLayout(scroll_widget)
-        layout.setSpacing(25)  # Increased spacing between sections
-        layout.setContentsMargins(25, 25, 25, 25)  # Better margins
-        
-        # Enhanced Directories Group
-        dir_group = self.create_directories_group()
-        layout.addWidget(dir_group)
-        
-        # Enhanced Maya Settings Group  
-        maya_group = self.create_maya_settings_group()
-        layout.addWidget(maya_group)
-        
-        # Enhanced Timeline Settings Group
-        timeline_group = self.create_timeline_settings_group()
-        layout.addWidget(timeline_group)
-        
-        # Enhanced Character Settings Group
-        char_group = self.create_character_settings_group()
-        layout.addWidget(char_group)
-        
-        # Enhanced Alembic Settings Group
-        alembic_group = self.create_alembic_settings_group()
-        layout.addWidget(alembic_group)
-        
-        # Enhanced Action Buttons
-        button_layout = self.create_settings_buttons()
-        layout.addLayout(button_layout)
-        
-        layout.addStretch()  # Push content to top
-        
+        columns = QHBoxLayout(scroll_widget)
+        columns.setContentsMargins(PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN)
+        columns.setSpacing(GAP)
+
+        left = QVBoxLayout()
+        left.setSpacing(GAP)
+        left.addWidget(self.create_directories_group())
+        left.addWidget(self.create_maya_settings_group())
+        left.addWidget(self.create_timeline_settings_group())
+        left.addWidget(self.create_alembic_settings_group())
+        left.addLayout(self.create_settings_buttons())
+        left.addStretch(1)
+
+        right = QVBoxLayout()
+        right.setSpacing(GAP)
+        right.addWidget(self.create_character_settings_group(), 1)
+        right.addWidget(self.create_object_matching_group())
+
+        columns.addLayout(left, 3)
+        columns.addLayout(right, 2)
+
         scroll_area.setWidget(scroll_widget)
-        
-        # Main tab layout
+
         main_layout = QVBoxLayout(tab)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(scroll_area)
-        
+
         return tab
-    
+
+    @staticmethod
+    def _group(title):
+        """A section container with the shared form metrics."""
+        group = QGroupBox(title)
+        group.setObjectName("settingsGroup")
+        layout = QGridLayout(group)
+        layout.setSpacing(GAP)
+        layout.setContentsMargins(T.CARD_PADDING, T.SPACE_3, T.CARD_PADDING, T.CARD_PADDING)
+        layout.setColumnMinimumWidth(0, LABEL_COLUMN)
+        layout.setColumnStretch(0, 0)
+        layout.setColumnStretch(1, 1)
+        layout.setColumnStretch(2, 0)
+        return group, layout
+
     def create_directories_group(self):
-        """Create the directories settings group with unified neutral styling"""
-        dir_group = QGroupBox("📁 Directories")
-        dir_group.setStyleSheet("""
-            QGroupBox { font-weight: 600; font-size: 14px; color: #cfd8dc; border: 1px solid #4a4a4a; border-radius: 6px; margin: 10px 0; padding-top: 20px; background-color: #353535; }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                subcontrol-position: top left;
-                left: 15px;
-                padding: 2px 10px;
-                color: #d8e2e7;
-                background-color: #353535;
-                border: 1px solid #4a4a4a;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
-                border-bottom-left-radius: 4px;
-                border-bottom-right-radius: 4px;
-                font-weight: 700;
-            }
-        """)
+        """Where scenes are read from and where caches are written to."""
+        group, layout = self._group("Directories")
 
-        dir_layout = QGridLayout(dir_group)
-        dir_layout.setSpacing(16)
-        dir_layout.setContentsMargins(24, 24, 24, 20)
-        dir_layout.setColumnMinimumWidth(0, 120)
-        dir_layout.setColumnStretch(0, 0)
-        dir_layout.setColumnStretch(1, 1)
-        dir_layout.setColumnStretch(2, 0)
-        # Source Directory Row
-        source_label = QLabel("Source Directory")
-        source_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        dir_layout.addWidget(source_label, 0, 0)
-
-        self.source_dir_edit = QLineEdit()
-        self.source_dir_edit.setStyleSheet("""
-            QLineEdit { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #ffffff; min-height: 20px; }
-            QLineEdit:focus { border: 2px solid #2ed06a; background-color: #454545; }
-        """)
-        dir_layout.addWidget(self.source_dir_edit, 0, 1)
-
-        neutral_btn_style = """
-            QPushButton { background-color: #3f3f3f; color: #e2e8f0; border: 1px solid #555555; border-radius: 8px; padding: 10px 14px; font-weight: 600; font-size: 12px; min-width: 100px; min-height: 20px; }
-            QPushButton:hover { background-color: #474747; }
-            QPushButton:pressed { background-color: #3a3a3a; }
-        """
+        layout.addWidget(field_label("Source folder"), 0, 0)
+        self.source_dir_edit = path_edit("Folder containing the shot .ma / .mb files")
+        layout.addWidget(self.source_dir_edit, 0, 1)
         source_browse_btn = QPushButton("Browse")
-        source_browse_btn.setStyleSheet(neutral_btn_style)
         source_browse_btn.clicked.connect(self.browse_source_dir)
-        dir_layout.addWidget(source_browse_btn, 0, 2)
+        layout.addWidget(source_browse_btn, 0, 2)
 
-        # Output Directory Row
-        output_label = QLabel("Output Directory")
-        output_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        dir_layout.addWidget(output_label, 1, 0)
-
-        self.output_dir_edit = QLineEdit()
-        self.output_dir_edit.setStyleSheet("""
-            QLineEdit { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #ffffff; min-height: 20px; }
-            QLineEdit:focus { border: 2px solid #2ed06a; background-color: #454545; }
-        """)
-        dir_layout.addWidget(self.output_dir_edit, 1, 1)
-
+        layout.addWidget(field_label("Output folder"), 1, 0)
+        self.output_dir_edit = path_edit("Folder to write the extracted .abc files into")
+        layout.addWidget(self.output_dir_edit, 1, 1)
         output_browse_btn = QPushButton("Browse")
-        output_browse_btn.setStyleSheet(neutral_btn_style)
         output_browse_btn.clicked.connect(self.browse_output_dir)
-        dir_layout.addWidget(output_browse_btn, 1, 2)
+        layout.addWidget(output_browse_btn, 1, 2)
 
-        # Add spacing between directory inputs and checkbox
-        dir_layout.addItem(QSpacerItem(0, 12, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed), 2, 0, 1, 3)
+        layout.addWidget(
+            field_hint("The output folder is what the Houdini stage reads as its Alembic input."),
+            2, 1, 1, 2,
+        )
 
-        # Recursive Search Option
-        self.recursive_search_check = QCheckBox("Search subdirectories recursively")
+        self.recursive_search_check = QCheckBox("Search subfolders")
         self.recursive_search_check.setChecked(True)
-        self.recursive_search_check.setToolTip("When enabled, searches for Maya files in all subdirectories (shot01, shot02, etc.)")
-        self.recursive_search_check.setStyleSheet("""
-            /* Neumorphic tile checkbox */
-            QCheckBox {
-                font-weight: 600; color: #e2e8f0; font-size: 13px;
-                padding: 10px 12px 10px 36px; /* space for indicator */
-                margin: 6px 0;
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                           stop:0 #3b3b3b, stop:1 #313131);
-                border: 1px solid #404040;
-                border-radius: 8px;
-            }
-            QCheckBox:hover {
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                            stop:0 #414141, stop:1 #343434);
-            }
-            QCheckBox:checked {
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                            stop:0 #2f2f2f, stop:1 #373737);
-                border: 1px solid #27ae60;
-            }
-            QCheckBox:focus { border: 1px solid #6abf8b; }
-            QCheckBox::indicator {
-                width: 18px; height: 18px; border-radius: 4px;
-                border: 1px solid #555555; background-color: #3f3f3f;
-                margin-left: 8px; margin-right: 8px;
-            }
-            QCheckBox::indicator:checked { background-color: #27ae60; border: 1px solid #27ae60; }
-        """)
+        self.recursive_search_check.setToolTip(
+            "Look for Maya files in every subfolder (shot01, shot02, ...) "
+            "rather than the top level only"
+        )
         self.recursive_search_check.stateChanged.connect(self.on_recursive_search_changed)
-        dir_layout.addWidget(self.recursive_search_check, 3, 0, 1, 3)
+        layout.addWidget(self.recursive_search_check, 3, 1, 1, 2)
 
-        return dir_group
-    
+        return group
     def create_maya_settings_group(self):
-        """Create Maya settings group with unified neutral styling"""
-        maya_group = QGroupBox("⚙ Maya Settings")
-        maya_group.setStyleSheet("""
-            QGroupBox { font-weight: 600; font-size: 14px; color: #cfd8dc; border: 1px solid #4a4a4a; border-radius: 6px; margin: 10px 0; padding-top: 20px; background-color: #353535; }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                subcontrol-position: top left;
-                left: 15px;
-                padding: 2px 10px;
-                color: #d8e2e7;
-                background-color: #353535;
-                border: 1px solid #4a4a4a;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
-                border-bottom-left-radius: 4px;
-                border-bottom-right-radius: 4px;
-                font-weight: 700;
-            }
-        """)
+        """Which Maya install the export workers are launched from."""
+        group, layout = self._group("Maya runtime")
 
-        maya_layout = QGridLayout(maya_group)
-        maya_layout.setSpacing(16)
-        maya_layout.setContentsMargins(24, 24, 24, 20)
-        maya_layout.setColumnMinimumWidth(0, 120)
-        maya_layout.setColumnStretch(0, 0)
-        maya_layout.setColumnStretch(1, 1)
-        maya_layout.setColumnStretch(2, 0)
-
-        # Maya Path
-        maya_label = QLabel("Maya Installation")
-        maya_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        maya_layout.addWidget(maya_label, 0, 0)
-
-        self.maya_path_edit = QLineEdit()
-        self.maya_path_edit.setText("C:\\Program Files\\Autodesk\\Maya2025\\bin")
-        self.maya_path_edit.setStyleSheet("""
-            QLineEdit { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #ffffff; }
-            QLineEdit:focus { border: 2px solid #2ed06a; background-color: #454545; }
-        """)
-        maya_layout.addWidget(self.maya_path_edit, 0, 1)
-
-        neutral_btn_style = """
-            QPushButton { background-color: #3f3f3f; color: #e2e8f0; border: 1px solid #555555; border-radius: 8px; padding: 10px 14px; font-weight: 600; font-size: 12px; min-width: 100px; }
-            QPushButton:hover { background-color: #474747; }
-            QPushButton:pressed { background-color: #3a3a3a; }
-        """
+        layout.addWidget(field_label("Installation"), 0, 0)
+        self.maya_path_edit = path_edit()
+        self.maya_path_edit.setText(DEFAULT_MAYA_BIN)
+        layout.addWidget(self.maya_path_edit, 0, 1)
         maya_browse_btn = QPushButton("Browse")
-        maya_browse_btn.setStyleSheet(neutral_btn_style)
         maya_browse_btn.clicked.connect(self.browse_maya_path)
-        maya_layout.addWidget(maya_browse_btn, 0, 2)
+        layout.addWidget(maya_browse_btn, 0, 2)
 
-        return maya_group
-    
+        layout.addWidget(
+            field_hint(
+                "The bin folder holding mayapy.exe. Every export worker starts from here, "
+                "so changing it changes the Maya version that runs."
+            ),
+            1, 1, 1, 2,
+        )
+
+        return group
     def create_timeline_settings_group(self):
-        """Create timeline settings group with unified neutral styling"""
-        timeline_group = QGroupBox("⏱ Timeline Settings")
-        timeline_group.setStyleSheet("""
-            QGroupBox { font-weight: 600; font-size: 14px; color: #cfd8dc; border: 1px solid #4a4a4a; border-radius: 6px; margin: 10px 0; padding-top: 20px; background-color: #353535; }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                subcontrol-position: top left;
-                left: 15px;
-                padding: 2px 10px;
-                color: #d8e2e7;
-                background-color: #353535;
-                border: 1px solid #4a4a4a;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
-                border-bottom-left-radius: 4px;
-                border-bottom-right-radius: 4px;
-                font-weight: 700;
-            }
-        """)
+        """Which frame range each shot is exported over."""
+        group, layout = self._group("Timeline")
+        layout.setColumnMinimumWidth(0, LABEL_COLUMN)
+        layout.setColumnStretch(1, 1)
+        layout.setColumnStretch(2, 0)
+        layout.setColumnStretch(3, 1)
 
-        timeline_layout = QGridLayout(timeline_group)
-        timeline_layout.setSpacing(16)
-        timeline_layout.setContentsMargins(24, 24, 24, 20)
-        timeline_layout.setColumnStretch(0, 0)
-        timeline_layout.setColumnStretch(1, 1)
-        timeline_layout.setColumnStretch(2, 0)
-        timeline_layout.setColumnStretch(3, 1)
-
-        # Timeline detection checkbox
-        self.use_timeline_check = QCheckBox("Auto-detect timeline from each Maya file")
+        self.use_timeline_check = QCheckBox("Read the frame range from each Maya file")
         self.use_timeline_check.setChecked(True)
-        self.use_timeline_check.setStyleSheet("""
-            QCheckBox { font-weight: 600; color: #e2e8f0; font-size: 13px; padding: 10px 12px 10px 36px; margin: 6px 0; background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3b3b3b, stop:1 #313131); border: 1px solid #404040; border-radius: 8px; }
-            QCheckBox:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #414141, stop:1 #343434); }
-            QCheckBox:checked { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2f2f2f, stop:1 #373737); border: 1px solid #27ae60; }
-            QCheckBox:focus { border: 1px solid #6abf8b; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #555555; background-color: #3f3f3f; margin-left: 8px; margin-right: 8px; }
-            QCheckBox::indicator:checked { background-color: #27ae60; border: 1px solid #27ae60; }
-        """)
         self.use_timeline_check.toggled.connect(self.on_timeline_toggle)
-        timeline_layout.addWidget(self.use_timeline_check, 0, 0, 1, 4)
+        layout.addWidget(self.use_timeline_check, 0, 0, 1, 4)
 
-        # Spacer
-        timeline_layout.addItem(QSpacerItem(0, 12, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed), 1, 0, 1, 4)
+        layout.addWidget(
+            field_hint("Turn this off to export every shot over the manual range below."),
+            1, 0, 1, 4,
+        )
 
-        # Manual frame range
-        start_label = QLabel("Start Frame")
-        start_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        timeline_layout.addWidget(start_label, 2, 0)
-
+        layout.addWidget(field_label("Start frame"), 2, 0)
         self.start_frame_spin = QSpinBox()
         self.start_frame_spin.setRange(-10000, 10000)
         self.start_frame_spin.setValue(1)
-        self.start_frame_spin.setStyleSheet("""
-            QSpinBox { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 6px 10px; font-size: 12px; color: #ffffff; min-width: 90px; }
-            QSpinBox:focus { border: 2px solid #2ed06a; background-color: #454545; }
-            QSpinBox::up-button, QSpinBox::down-button { width: 12px; }
-        """
-        )
-        # Disable wheel changing values
         self.start_frame_spin.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.start_frame_spin.installEventFilter(self._no_wheel_filter)
-        timeline_layout.addWidget(self.start_frame_spin, 2, 1)
+        layout.addWidget(self.start_frame_spin, 2, 1)
 
-        end_label = QLabel("End Frame")
-        end_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        timeline_layout.addWidget(end_label, 2, 2)
-
+        end_label = field_label("End frame")
+        end_label.setContentsMargins(T.SPACE_3, 0, 0, 0)
+        layout.addWidget(end_label, 2, 2)
         self.end_frame_spin = QSpinBox()
         self.end_frame_spin.setRange(-10000, 10000)
         self.end_frame_spin.setValue(100)
-        self.end_frame_spin.setStyleSheet("""
-            QSpinBox { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 6px 10px; font-size: 12px; color: #ffffff; min-width: 90px; }
-            QSpinBox:focus { border: 2px solid #2ed06a; background-color: #454545; }
-            QSpinBox::up-button, QSpinBox::down-button { width: 12px; }
-        """)
         self.end_frame_spin.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.end_frame_spin.installEventFilter(self._no_wheel_filter)
-        timeline_layout.addWidget(self.end_frame_spin, 2, 3)
+        layout.addWidget(self.end_frame_spin, 2, 3)
 
-        # Spacer
-        timeline_layout.addItem(QSpacerItem(0, 10, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed), 3, 0, 1, 4)
-
-        # Overrides
-        self.override_start_frame_check = QCheckBox("Override start frame (use manual)")
-        self.override_start_frame_check.setStyleSheet("""
-            QCheckBox { font-weight: 600; color: #e2e8f0; font-size: 12px; padding: 10px 12px 10px 36px; margin: 6px 0; background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3b3b3b, stop:1 #313131); border: 1px solid #404040; border-radius: 8px; }
-            QCheckBox:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #414141, stop:1 #343434); }
-            QCheckBox:checked { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2f2f2f, stop:1 #373737); border: 1px solid #27ae60; }
-            QCheckBox:focus { border: 1px solid #6abf8b; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #555555; background-color: #3f3f3f; margin-left: 8px; margin-right: 8px; }
-            QCheckBox::indicator:checked { background-color: #27ae60; border: 1px solid #27ae60; }
-        """)
+        overrides = QHBoxLayout()
+        overrides.setSpacing(T.SPACE_5)
+        self.override_start_frame_check = QCheckBox("Override start")
+        self.override_start_frame_check.setToolTip(
+            "Use the manual start frame even when the range is detected"
+        )
         self.override_start_frame_check.toggled.connect(self.on_frame_override_toggle)
-        timeline_layout.addWidget(self.override_start_frame_check, 4, 0, 1, 2)
-
-        self.override_end_frame_check = QCheckBox("Override end frame (use manual)")
-        self.override_end_frame_check.setStyleSheet("""
-            QCheckBox { font-weight: 600; color: #e2e8f0; font-size: 12px; padding: 10px 12px 10px 36px; margin: 6px 0; background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3b3b3b, stop:1 #313131); border: 1px solid #404040; border-radius: 8px; }
-            QCheckBox:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #414141, stop:1 #343434); }
-            QCheckBox:checked { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2f2f2f, stop:1 #373737); border: 1px solid #27ae60; }
-            QCheckBox:focus { border: 1px solid #6abf8b; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #555555; background-color: #3f3f3f; margin-left: 8px; margin-right: 8px; }
-            QCheckBox::indicator:checked { background-color: #27ae60; border: 1px solid #27ae60; }
-        """)
+        self.override_end_frame_check = QCheckBox("Override end")
+        self.override_end_frame_check.setToolTip(
+            "Use the manual end frame even when the range is detected"
+        )
         self.override_end_frame_check.toggled.connect(self.on_frame_override_toggle)
-        timeline_layout.addWidget(self.override_end_frame_check, 4, 2, 1, 2)
+        overrides.addWidget(self.override_start_frame_check)
+        overrides.addWidget(self.override_end_frame_check)
+        overrides.addStretch(1)
+        layout.addLayout(overrides, 3, 0, 1, 4)
 
-        return timeline_group
-    
+        return group
     def create_character_settings_group(self):
-        """Create character settings group with compact toolbar and cohesive styling"""
-        char_group = QGroupBox("👤 Character Settings")
-        char_group.setStyleSheet(
-            """
-            QGroupBox {
-                font-weight: 700;
-                font-size: 14px;
-                color: #cfd8dc;
-                border: 1px solid #4a4a4a;
-                border-radius: 6px;
-                margin: 10px 0px;
-                padding-top: 22px;
-                background-color: #353535;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                subcontrol-position: top left;
-                left: 15px;
-                padding: 2px 10px;
-                color: #d8e2e7;
-                background-color: #353535;
-                border: 1px solid #4a4a4a;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
-                border-bottom-left-radius: 4px;
-                border-bottom-right-radius: 4px;
-                font-weight: 700;
-            }
-            """
-        )
+        """The character library: who exists, and which meshes each one owns.
 
-        char_layout = QGridLayout(char_group)
-        char_layout.setSpacing(12)
-        char_layout.setContentsMargins(24, 20, 24, 18)
-        char_layout.setColumnMinimumWidth(0, 100)
-        char_layout.setColumnStretch(0, 0)
-        char_layout.setColumnStretch(1, 1)
-        char_layout.setColumnStretch(2, 0)
+        This is the panel a TD actually lives in, so it gets its own column and
+        the object list gets the vertical space. The object names are shown in
+        the mono face because they are Maya node paths, read one token at a
+        time when a namespace is wrong.
+        """
+        group, layout = self._group("Character library")
+        layout.setColumnMinimumWidth(0, 0)
+        layout.setColumnStretch(0, 1)
+        layout.setColumnStretch(1, 0)
 
-        # Character selection dropdown
-        select_label = QLabel("Select Character:")
-        select_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        char_layout.addWidget(select_label, 0, 0)
-
+        picker = QHBoxLayout()
+        picker.setSpacing(T.SPACE_2)
         self.character_combo = QComboBox()
-        self.character_combo.setStyleSheet(
-            """
-            QComboBox { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #ffffff; min-width: 180px; min-height: 20px; }
-            QComboBox:focus { border: 2px solid #2ed06a; background-color: #454545; }
-            QComboBox::drop-down { width: 28px; border: none; background: transparent; }
-            QComboBox::down-arrow { width: 10px; height: 10px; }
-            """
-        )
+        self.character_combo.setToolTip("Pick the character to inspect or edit")
         self.populate_character_dropdown()
         self.character_combo.currentTextChanged.connect(self.on_character_changed)
-        char_layout.addWidget(self.character_combo, 0, 1)
+        picker.addWidget(self.character_combo, 1)
 
-        # Character name (editable per request)
-        name_label = QLabel("Character Name:")
-        name_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        char_layout.addWidget(name_label, 1, 0)
+        self.delete_character_btn = QPushButton("Delete")
+        self.delete_character_btn.setObjectName("quietDanger")
+        self.delete_character_btn.setToolTip("Delete the selected custom character")
+        self.delete_character_btn.clicked.connect(self.delete_custom_character)
+        picker.addWidget(self.delete_character_btn)
+        layout.addLayout(picker, 0, 0, 1, 2)
 
+        layout.addWidget(hrule(), 1, 0, 1, 2)
+
+        name_row = QHBoxLayout()
+        name_row.setSpacing(T.SPACE_2)
+        name_row.addWidget(field_label("Name"))
         self.character_name_edit = QLineEdit()
         self.character_name_edit.setText("Sidekick")
-        self.character_name_edit.setStyleSheet(
-            """
-            QLineEdit { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #ffffff; min-height: 20px; }
-            QLineEdit:focus { border: 2px solid #2ed06a; background-color: #454545; }
-            """
+        self.character_name_edit.setToolTip(
+            "Also the HIP template name Houdini will look for: Name.hip"
         )
-        char_layout.addWidget(self.character_name_edit, 1, 1)
-
-        # Save action promoted near name (top-right)
-        primary_button_style = (
-            """
-            QPushButton { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #27ae60, stop: 1 #219a52); color: white; border: none; border-radius: 6px; padding: 9px 14px; font-weight: 600; font-size: 11px; min-height: 28px; min-width: 120px; }
-            QPushButton:hover { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #2ecc71, stop: 1 #27ae60); }
-            QPushButton:pressed { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #219a52, stop: 1 #1e8449); }
-            QPushButton:disabled { background: #2e2e2e; color: #8a8a8a; }
-            """
-        )
-        self.save_character_btn = QPushButton("Save Character")
-        self.save_character_btn.setStyleSheet(primary_button_style)
+        name_row.addWidget(self.character_name_edit, 1)
+        self.save_character_btn = QPushButton("Save")
+        self.save_character_btn.setObjectName("primary")
+        self.save_character_btn.setToolTip("Write this character into maya/config.py")
         self.save_character_btn.clicked.connect(self.save_custom_character)
-        char_layout.addWidget(self.save_character_btn, 1, 2)
+        name_row.addWidget(self.save_character_btn)
+        layout.addLayout(name_row, 2, 0, 1, 2)
 
-        # Slight space before list/toolbar
-        char_layout.addItem(QSpacerItem(0, 8, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed), 2, 0, 1, 3)
-
-        # Character objects list
-        objects_label = QLabel("Character Objects:")
-        objects_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        objects_label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        objects_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        char_layout.addWidget(objects_label, 3, 0)
-
-        # Toolbar above list (compact Add/Edit/Remove/Clear)
-        toolbar_layout = QHBoxLayout()
-        toolbar_layout.setSpacing(6)
-
-        outline_btn = (
-            """
-            QPushButton { background-color: transparent; color: #e2e8f0; border: 1px solid #555555; border-radius: 6px; padding: 6px 10px; font-size: 11px; }
-            QPushButton:hover { background-color: #414141; }
-            QPushButton:pressed { background-color: #3a3a3a; }
-            QPushButton:disabled { color: #8a8a8a; border-color: #444444; }
-            """
+        layout.addWidget(
+            field_hint(
+                "The name is the handoff key: Houdini matches it against "
+                "Templates/Name.hip, case-insensitively."
+            ),
+            3, 0, 1, 2,
         )
 
-        self.add_object_btn = QPushButton("＋ Add")
-        self.add_object_btn.setStyleSheet(outline_btn)
-        self.add_object_btn.setToolTip("Add a new character object")
-        self.add_object_btn.clicked.connect(self.add_character_object)
-        toolbar_layout.addWidget(self.add_object_btn)
+        objects_head = QHBoxLayout()
+        objects_head.setSpacing(T.SPACE_2)
+        objects_head.addWidget(field_label("Objects to export"))
+        self.character_objects_count = QLabel("")
+        self.character_objects_count.setObjectName("muted")
+        objects_head.addWidget(self.character_objects_count)
+        objects_head.addStretch(1)
 
-        self.edit_object_btn = QPushButton("✎ Edit")
-        self.edit_object_btn.setStyleSheet(outline_btn)
-        self.edit_object_btn.setToolTip("Edit selected object")
+        self.add_object_btn = QPushButton("Add")
+        self.add_object_btn.setToolTip("Add a Maya object to this character")
+        self.add_object_btn.clicked.connect(self.add_character_object)
+        objects_head.addWidget(self.add_object_btn)
+
+        self.edit_object_btn = QPushButton("Edit")
+        self.edit_object_btn.setToolTip("Rename the selected object")
         self.edit_object_btn.clicked.connect(self.edit_selected_object)
-        toolbar_layout.addWidget(self.edit_object_btn)
+        objects_head.addWidget(self.edit_object_btn)
 
         self.remove_object_btn = QPushButton("Remove")
-        self.remove_object_btn.setStyleSheet(outline_btn)
-        self.remove_object_btn.setToolTip("Remove selected object")
+        self.remove_object_btn.setToolTip("Remove the selected object")
         self.remove_object_btn.clicked.connect(self.remove_character_object)
-        toolbar_layout.addWidget(self.remove_object_btn)
+        objects_head.addWidget(self.remove_object_btn)
 
         self.clear_objects_btn = QPushButton("Clear")
-        self.clear_objects_btn.setStyleSheet(outline_btn)
-        self.clear_objects_btn.setToolTip("Clear all objects")
+        self.clear_objects_btn.setToolTip("Remove every object from this character")
         self.clear_objects_btn.clicked.connect(self.clear_character_objects)
-        toolbar_layout.addWidget(self.clear_objects_btn)
+        objects_head.addWidget(self.clear_objects_btn)
+        layout.addLayout(objects_head, 4, 0, 1, 2)
 
-        toolbar_layout.addStretch()
-        char_layout.addLayout(toolbar_layout, 3, 1, 1, 2)
-
-        # List below toolbar
         self.character_objects_list = QListWidget()
-        self.character_objects_list.setMaximumHeight(220)
-        self.character_objects_list.setStyleSheet(
-            """
-            QListWidget { background-color: #404040; border: 1px solid #555555; border-radius: 6px; color: #ffffff; font-size: 12px; padding: 4px; }
-            QListWidget:focus { border: 2px solid #2ed06a; }
-            QListWidget::item { padding: 4px 8px; margin: 0px; border: none; }
-            QListWidget::item:selected { background-color: #2f855a; color: white; }
-            QListWidget::item:hover { background-color: #484848; }
-            QScrollBar:vertical { background: #3a3a3a; width: 8px; margin: 2px; border-radius: 4px; }
-            QScrollBar::handle:vertical { background: #5a5a5a; min-height: 20px; border-radius: 4px; }
-            QScrollBar::handle:vertical:hover { background: #6a6a6a; }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-            QScrollBar:horizontal { background: #3a3a3a; height: 8px; margin: 2px; border-radius: 4px; }
-            QScrollBar::handle:horizontal { background: #5a5a5a; min-width: 20px; border-radius: 4px; }
-            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-            """
-        )
+        self.character_objects_list.setProperty("role", "mono")
+        self.character_objects_list.setMinimumHeight(170)
+        self.character_objects_list.setMaximumHeight(330)
         self.character_objects_list.itemDoubleClicked.connect(self.edit_character_object)
-        self.character_objects_list.currentRowChanged.connect(lambda _: self.update_character_toolbar_state())
+        self.character_objects_list.currentRowChanged.connect(
+            lambda _: self.update_character_toolbar_state()
+        )
         self.character_objects_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.character_objects_list.customContextMenuRequested.connect(self.show_character_list_context_menu)
-        self.character_objects_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.character_objects_list.customContextMenuRequested.connect(
+            self.show_character_list_context_menu
+        )
+        self.character_objects_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
         self.character_objects_list.setUniformItemSizes(True)
-        char_layout.addWidget(self.character_objects_list, 4, 1, 1, 2)
-        char_layout.setRowStretch(4, 1)
+        layout.addWidget(self.character_objects_list, 5, 0, 1, 2)
+        layout.setRowStretch(5, 1)
 
-        # Delete character (single danger action, smaller)
-        danger_outline_btn = (
-            """
-            QPushButton { background-color: transparent; color: #ffd0d0; border: 1px solid #a94442; border-radius: 6px; padding: 6px 10px; font-size: 11px; }
-            QPushButton:hover { background-color: #4a1f1f; }
-            QPushButton:pressed { background-color: #3b1717; }
-            """
-        )
-        self.delete_character_btn = QPushButton("Delete Character")
-        self.delete_character_btn.setStyleSheet(danger_outline_btn)
-        self.delete_character_btn.setToolTip("Delete the currently selected custom character")
-        self.delete_character_btn.clicked.connect(self.delete_custom_character)
-        char_layout.addWidget(self.delete_character_btn, 5, 2, 1, 1)
+        self.update_character_toolbar_state()
 
-        # Auto-detection checkbox
-        self.auto_detect_check = QCheckBox("Auto-detect character objects")
+        return group
+
+    def create_object_matching_group(self):
+        """How a character's object names are resolved against a scene.
+
+        Separate from the library because these are show-wide rules, not part
+        of any one character -- and because burying them under a long object
+        list is how they end up never being looked at.
+        """
+        group, layout = self._group("Object matching")
+        layout.setColumnMinimumWidth(0, 0)
+        layout.setColumnStretch(0, 1)
+
+        self.auto_detect_check = QCheckBox("Auto-detect objects in the scene")
         self.auto_detect_check.setChecked(True)
-        self.auto_detect_check.setStyleSheet(
-            """
-            QCheckBox { font-weight: 600; color: #e2e8f0; font-size: 12px; padding: 10px 12px 10px 36px; margin: 6px 0; background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3b3b3b, stop:1 #313131); border: 1px solid #404040; border-radius: 8px; }
-            QCheckBox:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #414141, stop:1 #343434); }
-            QCheckBox:checked { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2f2f2f, stop:1 #373737); border: 1px solid #27ae60; }
-            QCheckBox:focus { border: 1px solid #6abf8b; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #555555; background-color: #3f3f3f; margin-left: 8px; margin-right: 8px; }
-            QCheckBox::indicator:checked { background-color: #27ae60; border: 1px solid #27ae60; }
-            """
+        self.auto_detect_check.setToolTip(
+            "Find the character's meshes by name rather than relying only on the saved list"
         )
-        char_layout.addWidget(self.auto_detect_check, 5, 0, 1, 2)
+        layout.addWidget(self.auto_detect_check, 0, 0)
 
-        # Name matching controls
-        match_label = QLabel("Name Matching Mode:")
-        match_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        char_layout.addWidget(match_label, 6, 0)
-
+        match_row = QHBoxLayout()
+        match_row.setSpacing(T.SPACE_2)
+        match_row.addWidget(field_label("Match mode"))
         self.name_matching_combo = QComboBox()
         self.name_matching_combo.addItems(["exact", "normalized", "fuzzy"])
         self.name_matching_combo.setCurrentText("exact")
-        self.name_matching_combo.setStyleSheet(
-            """
-            QComboBox { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #ffffff; min-width: 140px; }
-            QComboBox:focus { border: 2px solid #2ed06a; background-color: #454545; }
-            QComboBox::drop-down { width: 28px; border: none; background: transparent; }
-            QComboBox::down-arrow { width: 10px; height: 10px; }
-            """
+        self.name_matching_combo.setToolTip(
+            "exact: names must match verbatim\n"
+            "normalized: ignore case, separators and namespace noise\n"
+            "fuzzy: accept the closest name above the threshold"
         )
-        char_layout.addWidget(self.name_matching_combo, 6, 1)
+        match_row.addWidget(self.name_matching_combo, 1)
 
-        threshold_label = QLabel("Fuzzy Threshold (0.0–1.0):")
-        threshold_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 13px; background: transparent; padding: 0px;")
-        char_layout.addWidget(threshold_label, 7, 0)
-
+        match_row.addSpacing(T.SPACE_3)
+        match_row.addWidget(field_label("Fuzzy threshold"))
         self.fuzzy_threshold_spin = QSpinBox()
         self.fuzzy_threshold_spin.setRange(0, 100)
         self.fuzzy_threshold_spin.setValue(80)
         self.fuzzy_threshold_spin.setSuffix(" %")
-        self.fuzzy_threshold_spin.setStyleSheet(
-            """
-            QSpinBox { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 6px 10px; font-size: 12px; color: #ffffff; min-width: 90px; }
-            QSpinBox:focus { border: 2px solid #2ed06a; background-color: #454545; }
-            QSpinBox::up-button, QSpinBox::down-button { width: 12px; }
-            """
-        )
+        self.fuzzy_threshold_spin.setFixedWidth(84)
+        self.fuzzy_threshold_spin.setToolTip("How close a fuzzy match has to be to count")
         self.fuzzy_threshold_spin.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.fuzzy_threshold_spin.installEventFilter(self._no_wheel_filter)
-        char_layout.addWidget(self.fuzzy_threshold_spin, 7, 1)
+        match_row.addWidget(self.fuzzy_threshold_spin)
+        layout.addLayout(match_row, 1, 0)
 
-        # Cross-character search toggle
-        self.cross_character_check = QCheckBox("Enable cross-character search")
+        self.cross_character_check = QCheckBox("Allow matches outside the selected character")
         self.cross_character_check.setToolTip(
-            "When enabled, name matching may select nodes outside the selected character's hierarchy.\n"
-            "When disabled (default), matches are scoped to the selected character to avoid leakage."
+            "On, name matching may pick nodes from another character's hierarchy.\n"
+            "Off, matches stay scoped to the selected character, which avoids leakage."
         )
-        self.cross_character_check.setStyleSheet(
-            """
-            QCheckBox { font-weight: 600; color: #e2e8f0; font-size: 12px; padding: 10px 12px 10px 36px; margin: 6px 0; background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3b3b3b, stop:1 #313131); border: 1px solid #404040; border-radius: 8px; }
-            QCheckBox:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #414141, stop:1 #343434); }
-            QCheckBox:checked { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2f2f2f, stop:1 #373737); border: 1px solid #27ae60; }
-            QCheckBox:focus { border: 1px solid #6abf8b; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #555555; background-color: #3f3f3f; margin-left: 8px; margin-right: 8px; }
-            QCheckBox::indicator:checked { background-color: #27ae60; border: 1px solid #27ae60; }
-            """
+        layout.addWidget(self.cross_character_check, 2, 0)
+
+        layout.addWidget(
+            field_hint(
+                "Leave cross-character matching off unless a prop lives outside the "
+                "character namespace; it is the usual cause of a shot exporting "
+                "someone else's geometry."
+            ),
+            3, 0,
         )
-        char_layout.addWidget(self.cross_character_check, 8, 0, 1, 2)
 
-        # Initialize toolbar state
-        self.update_character_toolbar_state()
-
-        return char_group
-    
+        return group
     def create_alembic_settings_group(self):
-        """Create alembic settings group with unified neutral styling"""
-        alembic_group = QGroupBox("⬡ Alembic Export Settings")
-        alembic_group.setStyleSheet("""
-            QGroupBox { font-weight: 600; font-size: 14px; color: #cfd8dc; border: 1px solid #4a4a4a; border-radius: 6px; margin: 10px 0; padding-top: 20px; background-color: #353535; }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                subcontrol-position: top left;
-                left: 15px;
-                padding: 2px 10px;
-                color: #d8e2e7;
-                background-color: #353535;
-                border: 1px solid #4a4a4a;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
-                border-bottom-left-radius: 4px;
-                border-bottom-right-radius: 4px;
-                font-weight: 700;
-            }
-        """)
-        alembic_layout = QGridLayout(alembic_group)
-        alembic_layout.setSpacing(16)
-        alembic_layout.setContentsMargins(24, 24, 24, 20)
-        
-        checkbox_style = """
-            /* Neumorphic tile checkbox (Alembic options) */
-            QCheckBox { font-weight: 600; color: #e2e8f0; font-size: 13px; padding: 10px 12px 10px 36px; margin: 6px 0; background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3b3b3b, stop:1 #313131); border: 1px solid #404040; border-radius: 8px; }
-            QCheckBox:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #414141, stop:1 #343434); }
-            QCheckBox:checked { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2f2f2f, stop:1 #373737); border: 1px solid #27ae60; }
-            QCheckBox:focus { border: 1px solid #6abf8b; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #555555; background-color: #3f3f3f; margin-left: 8px; margin-right: 8px; }
-            QCheckBox::indicator:checked { background-color: #27ae60; border: 1px solid #27ae60; }
-        """
-        
-        # Checkboxes for various options
-        self.write_visibility_check = QCheckBox("Write Visibility")
+        """Flags passed straight through to AbcExport."""
+        group, layout = self._group("Alembic export")
+        layout.setColumnMinimumWidth(0, 0)
+        layout.setColumnStretch(0, 1)
+        layout.setColumnStretch(1, 1)
+        layout.setColumnStretch(2, 0)
+
+        self.write_visibility_check = QCheckBox("Write visibility")
         self.write_visibility_check.setChecked(True)
-        self.write_visibility_check.setStyleSheet(checkbox_style)
-        alembic_layout.addWidget(self.write_visibility_check, 0, 0)
-        
-        self.write_colors_check = QCheckBox("Write Color Sets")
+        layout.addWidget(self.write_visibility_check, 0, 0)
+
+        self.write_colors_check = QCheckBox("Write colour sets")
         self.write_colors_check.setChecked(True)
-        self.write_colors_check.setStyleSheet(checkbox_style)
-        alembic_layout.addWidget(self.write_colors_check, 0, 1)
-        
-        self.write_facesets_check = QCheckBox("Write Face Sets")
+        layout.addWidget(self.write_colors_check, 0, 1)
+
+        self.write_facesets_check = QCheckBox("Write face sets")
         self.write_facesets_check.setChecked(True)
-        self.write_facesets_check.setStyleSheet(checkbox_style)
-        alembic_layout.addWidget(self.write_facesets_check, 1, 0)
-        
+        layout.addWidget(self.write_facesets_check, 1, 0)
+
         self.write_uvs_check = QCheckBox("Write UVs")
         self.write_uvs_check.setChecked(True)
-        self.write_uvs_check.setStyleSheet(checkbox_style)
-        alembic_layout.addWidget(self.write_uvs_check, 1, 1)
-        
-        self.whole_frame_geo_check = QCheckBox("Whole Frame Geometry")
+        layout.addWidget(self.write_uvs_check, 1, 1)
+
+        self.whole_frame_geo_check = QCheckBox("Whole frame geometry")
         self.whole_frame_geo_check.setChecked(True)
-        self.whole_frame_geo_check.setStyleSheet(checkbox_style)
-        alembic_layout.addWidget(self.whole_frame_geo_check, 2, 0)
-        
-        self.world_space_check = QCheckBox("World Space")
+        layout.addWidget(self.whole_frame_geo_check, 2, 0)
+
+        self.world_space_check = QCheckBox("World space")
         self.world_space_check.setChecked(True)
-        self.world_space_check.setStyleSheet(checkbox_style)
-        alembic_layout.addWidget(self.world_space_check, 2, 1)
-        
-        # Step size
-        step_label = QLabel("Step Size")
-        step_label.setStyleSheet("font-weight: 600; color: #e2e8f0; font-size: 12px;")
-        alembic_layout.addWidget(step_label, 3, 0)
-        
+        layout.addWidget(self.world_space_check, 2, 1)
+
+        layout.addWidget(hrule(), 3, 0, 1, 3)
+
+        step_row = QHBoxLayout()
+        step_row.setSpacing(T.SPACE_2)
+        step_row.addWidget(field_label("Sample step"))
         self.step_size_spin = QSpinBox()
         self.step_size_spin.setRange(1, 10)
         self.step_size_spin.setValue(1)
-        self.step_size_spin.setStyleSheet("""
-            QSpinBox { background-color: #404040; border: 1px solid #555555; border-radius: 6px; padding: 6px 10px; font-size: 12px; color: #ffffff; min-width: 90px; }
-            QSpinBox:focus { border: 2px solid #2ed06a; background-color: #454545; }
-            QSpinBox::up-button, QSpinBox::down-button { width: 12px; }
-        """)
+        self.step_size_spin.setFixedWidth(72)
+        self.step_size_spin.setToolTip("Frames between Alembic samples; 1 writes every frame")
         self.step_size_spin.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.step_size_spin.installEventFilter(self._no_wheel_filter)
-        alembic_layout.addWidget(self.step_size_spin, 3, 1)
-        
-        return alembic_group
-    
+        step_row.addWidget(self.step_size_spin)
+        step_row.addStretch(1)
+        layout.addLayout(step_row, 4, 0, 1, 3)
+
+        return group
     def create_settings_buttons(self):
-        """Create settings action buttons with enhanced styling"""
+        """Persist, reload, or reset the whole configuration."""
         button_layout = QHBoxLayout()
-        button_layout.setSpacing(15)
-        button_layout.setContentsMargins(20, 10, 20, 10)
-        
-        # Save Settings Button
-        save_btn = QPushButton("💾 Save Settings")
-        save_btn.setStyleSheet("""
-            QPushButton {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #27ae60, stop: 1 #219a52);
-                color: white;
-                border: none;
-                border-radius: 8px;
-                padding: 12px 24px;
-                font-weight: 600;
-                font-size: 12px;
-                min-width: 120px;
-            }
-            QPushButton:hover {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #2ecc71, stop: 1 #27ae60);
-            }
-            QPushButton:pressed {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #219a52, stop: 1 #1e8449);
-            }
-        """)
+        button_layout.setSpacing(T.SPACE_2)
+        button_layout.setContentsMargins(0, T.SPACE_1, 0, 0)
+
+        save_btn = QPushButton("Save settings")
+        save_btn.setObjectName("primary")
+        save_btn.setToolTip("Write the current configuration to maya/config.py")
         save_btn.clicked.connect(self.save_settings)
         button_layout.addWidget(save_btn)
-        
-        # Load Settings Button
-        load_btn = QPushButton("📂 Load Settings")
-        load_btn.setStyleSheet("""
-            QPushButton {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #3498db, stop: 1 #2980b9);
-                color: white;
-                border: none;
-                border-radius: 8px;
-                padding: 12px 24px;
-                font-weight: 600;
-                font-size: 12px;
-                min-width: 120px;
-            }
-            QPushButton:hover {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #5dade2, stop: 1 #3498db);
-            }
-            QPushButton:pressed {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #2980b9, stop: 1 #21618c);
-            }
-        """)
+
+        load_btn = QPushButton("Reload")
+        load_btn.setToolTip("Discard unsaved edits and reload maya/config.py")
         load_btn.clicked.connect(self.load_settings)
         button_layout.addWidget(load_btn)
-        
-        # Reset to Defaults Button
-        reset_btn = QPushButton("🔄 Reset to Defaults")
-        reset_btn.setStyleSheet("""
-            QPushButton {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #e67e22, stop: 1 #d35400);
-                color: white;
-                border: none;
-                border-radius: 8px;
-                padding: 12px 24px;
-                font-weight: 600;
-                font-size: 12px;
-                min-width: 120px;
-            }
-            QPushButton:hover {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #f39c12, stop: 1 #e67e22);
-            }
-            QPushButton:pressed {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #d35400, stop: 1 #a04000);
-            }
-        """)
+
+        reset_btn = QPushButton("Reset to defaults")
         reset_btn.clicked.connect(self.reset_settings)
         button_layout.addWidget(reset_btn)
-        
-        button_layout.addStretch()  # Push buttons to the left
-        
+
+        button_layout.addStretch(1)
         return button_layout
-    
     def create_export_tab(self):
-        """Create the export control tab"""
+        """The shot queue: one row per Maya file, with its character assignments."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        layout.setContentsMargins(PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN)
+        layout.setSpacing(T.SPACE_2)
 
-        # File list group
-        files_group = QGroupBox("Maya Files to Process")
-        files_layout = QVBoxLayout(files_group)
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(T.SPACE_2)
 
-        # Scan button
-        scan_btn = QPushButton("Scan for Maya Files")
+        scan_btn = QPushButton("Scan for Maya files")
+        scan_btn.setToolTip("Rebuild the queue from the source folder")
         scan_btn.clicked.connect(self.scan_maya_files)
-        files_layout.addWidget(scan_btn)
+        toolbar.addWidget(scan_btn)
 
-        # File table with character selection
+        self.import_list_btn = QPushButton("Import assignments")
+        self.import_list_btn.clicked.connect(self.import_character_list)
+        self.import_list_btn.setToolTip(
+            "Read character assignments from a text file\n"
+            "Format: Shot11:Sidekick, or Shot26:Hero,Sidekick"
+        )
+        toolbar.addWidget(self.import_list_btn)
+
+        self.export_list_btn = QPushButton("Export assignments")
+        self.export_list_btn.clicked.connect(self.export_character_list)
+        self.export_list_btn.setToolTip("Write the current assignments out to a text file")
+        toolbar.addWidget(self.export_list_btn)
+
+        toolbar.addStretch(1)
+
+        self.delete_selected_btn = QPushButton("Remove selected")
+        self.delete_selected_btn.clicked.connect(self.delete_selected_files)
+        self.delete_selected_btn.setEnabled(False)
+        self.delete_selected_btn.setShortcut("Delete")
+        self.delete_selected_btn.setToolTip("Drop the selected shots from the queue (Delete)")
+        toolbar.addWidget(self.delete_selected_btn)
+
+        self.clear_files_btn = QPushButton("Clear queue")
+        self.clear_files_btn.setObjectName("quietDanger")
+        self.clear_files_btn.clicked.connect(self.clear_all_files)
+        self.clear_files_btn.setEnabled(False)
+        self.clear_files_btn.setShortcut("Ctrl+Delete")
+        self.clear_files_btn.setToolTip("Empty the queue (Ctrl+Delete)")
+        toolbar.addWidget(self.clear_files_btn)
+        layout.addLayout(toolbar)
+
         self.file_table = QTableWidget()
         self.file_table.setColumnCount(3)
-        self.file_table.setHorizontalHeaderLabels(["Maya File", "Characters to Export", "Status"])
-        self.file_table.horizontalHeader().setStretchLastSection(True)
-        self.file_table.setAlternatingRowColors(True)
-        self.file_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.file_table.setHorizontalHeaderLabels(["Shot", "Characters to export", "Status"])
+        configure_table(self.file_table, T.ROW_HEIGHT_RICH)
         self.file_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.file_table.customContextMenuRequested.connect(self.show_file_context_menu)
 
-        # Enhanced table styling to match app theme
-        self.file_table.setStyleSheet(
-            """
-            QTableWidget {
-                background-color: #2b2b2b;
-                border: 1px solid #404040;
-                border-radius: 8px;
-                gridline-color: #404040;
-                font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-                color: #ffffff;
-            }
-            QTableWidget::item {
-                padding: 8px;
-                border-bottom: 1px solid #404040;
-                background-color: #2b2b2b;
-            }
-            QTableWidget::item:selected {
-                background-color: #0078d4;
-                color: #ffffff;
-            }
-            QTableWidget::item:alternate {
-                background-color: #323232;
-            }
-            QHeaderView::section {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #404040, stop: 1 #2b2b2b);
-                color: #ffffff;
-                padding: 8px;
-                border: 1px solid #404040;
-                border-left: none;
-                font-weight: 600;
-                font-size: 11px;
-            }
-            QHeaderView::section:first {
-                border-left: 1px solid #404040;
-                border-top-left-radius: 6px;
-            }
-            QHeaderView::section:last {
-                border-top-right-radius: 6px;
-            }
-            """
+        header = self.file_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        fixed_column(self.file_table, 2, 104)
+        layout.addWidget(self.file_table, 1)
+
+        attach_empty_state(
+            self.file_table,
+            "The shot queue is empty",
+            "Set a source folder on Configure, then scan. Every .ma and .mb file found "
+            "becomes a row here.",
         )
 
-        # Set column widths
-        header = self.file_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)  # File name
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)  # Character chips get the available space
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)  # Status
-
-        files_layout.addWidget(self.file_table)
-
-        # File management buttons
-        file_buttons_layout = QHBoxLayout()
-
-        # Import character list button
-        self.import_list_btn = QPushButton("📄 Import Character List")
-        self.import_list_btn.clicked.connect(self.import_character_list)
-        self.import_list_btn.setToolTip("Import character assignments from text file\nFormat: Shot11:Sidekick or Shot26:Hero\\nShot26:Sidekick")
-        file_buttons_layout.addWidget(self.import_list_btn)
-
-        # Export character list button
-        self.export_list_btn = QPushButton("💾 Export Character List")
-        self.export_list_btn.clicked.connect(self.export_character_list)
-        self.export_list_btn.setToolTip("Export current character assignments to text file")
-        file_buttons_layout.addWidget(self.export_list_btn)
-
-        file_buttons_layout.addStretch()  # Add some spacing
-
-        # Delete selected files button
-        self.delete_selected_btn = QPushButton("Delete Selected Files")
-        self.delete_selected_btn.clicked.connect(self.delete_selected_files)
-        self.delete_selected_btn.setEnabled(False)  # Initially disabled
-        self.delete_selected_btn.setShortcut("Delete")  # Keyboard shortcut
-        self.delete_selected_btn.setToolTip("Delete selected files from export list (Delete key)")
-        file_buttons_layout.addWidget(self.delete_selected_btn)
-
-        # Clear all files button
-        self.clear_files_btn = QPushButton("Clear All Files")
-        self.clear_files_btn.clicked.connect(self.clear_all_files)
-        self.clear_files_btn.setEnabled(False)  # Initially disabled
-        self.clear_files_btn.setShortcut("Ctrl+Delete")  # Keyboard shortcut
-        self.clear_files_btn.setToolTip("Clear all files from export list (Ctrl+Delete)")
-        file_buttons_layout.addWidget(self.clear_files_btn)
-
-        file_buttons_layout.addStretch()  # Push buttons to the left
-
-        files_layout.addLayout(file_buttons_layout)
-
-        # Connect table selection change to update button states
         self.file_table.selectionModel().selectionChanged.connect(self.update_file_button_states)
 
-        layout.addWidget(files_group)
+        # The run controls. The Command Deck shell lifts these into its page
+        # header so they stay reachable from any step; standalone they sit here.
+        self.export_control_group = QGroupBox("Export control")
+        self.export_control_group.setObjectName("exportControlGroup")
+        export_layout = QHBoxLayout(self.export_control_group)
+        export_layout.setContentsMargins(T.CARD_PADDING, T.SPACE_3, T.CARD_PADDING, T.CARD_PADDING)
+        export_layout.setSpacing(T.SPACE_2)
 
-        # Export control group
-        export_group = QGroupBox("Export Control")
-        export_layout = QHBoxLayout(export_group)
-
-        # Parallel workers row
-        workers_row = QHBoxLayout()
-        workers_label = QLabel("Parallel workers")
-        workers_label.setToolTip("Number of simultaneous Maya export processes")
+        export_layout.addWidget(field_label("Parallel workers"))
         self.workers_spin = QSpinBox()
         self.workers_spin.setRange(1, 8)
         self.workers_spin.setValue(1)
-        # Prevent accidental scroll changes
+        self.workers_spin.setFixedWidth(72)
+        self.workers_spin.setToolTip("Number of simultaneous Maya export processes")
         try:
             self.workers_spin.installEventFilter(self._no_wheel_filter)
             self.workers_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
         except Exception:
             pass
-        workers_row.addWidget(workers_label)
-        workers_row.addWidget(self.workers_spin)
-        export_layout.addLayout(workers_row)
+        export_layout.addWidget(self.workers_spin)
 
-        # Progress bar
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self.progress_bar.setVisible(True)
-        self.progress_bar.setMinimumWidth(220)
-
-        # Export button
-        self.export_btn = QPushButton("Start Export")
-        self.export_btn.clicked.connect(self.start_export)
-        # Disabled until at least one eligible row exists
-        self.export_btn.setEnabled(False)
-
-        # Stop button
-        self.stop_btn = QPushButton("Stop Export")
-        self.stop_btn.clicked.connect(self.stop_export)
-        self.stop_btn.setEnabled(False)
-        export_layout.addWidget(self.export_btn)
-        export_layout.addWidget(self.stop_btn)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setMinimumWidth(200)
         export_layout.addWidget(self.progress_bar, 1)
 
-        layout.addWidget(export_group)
+        self.stop_btn = QPushButton("Stop export")
+        self.stop_btn.setObjectName("danger")
+        self.stop_btn.clicked.connect(self.stop_export)
+        self.stop_btn.setEnabled(False)
+        export_layout.addWidget(self.stop_btn)
+
+        self.export_btn = QPushButton("Start export")
+        self.export_btn.setObjectName("primary")
+        self.export_btn.clicked.connect(self.start_export)
+        self.export_btn.setEnabled(False)  # until at least one row has a character
+        export_layout.addWidget(self.export_btn)
+
+        layout.addWidget(self.export_control_group)
 
         return tab
-    
     def create_results_tab(self):
-        """Create the results display tab"""
+        """Per-character export results above, raw process output below."""
         tab = QWidget()
-        tab.setStyleSheet(
-            """
-            QWidget { background-color: #2b2b2b; color: #ffffff; }
-            """
-        )
         layout = QVBoxLayout(tab)
+        layout.setContentsMargins(PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN)
+        layout.setSpacing(T.SPACE_2)
 
         splitter = QSplitter(Qt.Orientation.Vertical)
+        splitter.setChildrenCollapsible(False)
         layout.addWidget(splitter)
 
-        # Results group
-        results_group = QGroupBox("Export Results")
-        results_group.setStyleSheet(
-            """
-            QGroupBox { font-weight: 600; font-size: 14px; color: #cfd8dc; border: 1px solid #4a4a4a; border-radius: 6px; margin: 10px 0; padding-top: 20px; background-color: #353535; }
-            QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 15px; padding: 2px 10px; color: #d8e2e7; background-color: #353535; border: 1px solid #4a4a4a; border-top-left-radius: 6px; border-top-right-radius: 6px; border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; font-weight: 700; }
-            """
-        )
+        # ---- results ------------------------------------------------------
+        results_group = QGroupBox("Export results")
         results_layout = QVBoxLayout(results_group)
+        results_layout.setContentsMargins(T.CARD_PADDING, T.SPACE_3, T.CARD_PADDING, T.CARD_PADDING)
+        results_layout.setSpacing(T.SPACE_2)
 
-        # Summary bar with chips
         summary_row = QHBoxLayout()
-        summary_row.setSpacing(12)
+        summary_row.setSpacing(T.SPACE_2)
+
+        # Kept for callers that still read it; the chips carry the same numbers.
         self.results_summary_label = QLabel("No results yet")
-        self.results_summary_label.setStyleSheet("color: #cfd8dc; font-weight: 600;")
-        # Hide the legacy text summary to avoid redundancy with chips
+        self.results_summary_label.setObjectName("muted")
         self.results_summary_label.setVisible(False)
         summary_row.addWidget(self.results_summary_label)
-        summary_row.addStretch()
 
-        chip_base = "padding: 4px 10px; border-radius: 12px; font-weight: 600; color: #e6f4ea;"
-        self.summary_processed_chip = QLabel("Processed: 0")
-        self.summary_processed_chip.setStyleSheet(f"background-color: #495057; {chip_base}")
-        self.summary_success_chip = QLabel("Success: 0")
-        self.summary_success_chip.setStyleSheet(f"background-color: #2e7d32; {chip_base}")
-        self.summary_failed_chip = QLabel("Failed: 0")
-        self.summary_failed_chip.setStyleSheet(f"background-color: #c62828; {chip_base}")
-
+        self.summary_processed_chip = Tag("Processed 0", "neutral")
+        self.summary_success_chip = Tag("Succeeded 0", "neutral")
+        self.summary_failed_chip = Tag("Failed 0", "neutral")
         summary_row.addWidget(self.summary_processed_chip)
         summary_row.addWidget(self.summary_success_chip)
         summary_row.addWidget(self.summary_failed_chip)
+        summary_row.addStretch(1)
+
+        clear_btn = QPushButton("Clear results")
+        clear_btn.clicked.connect(self.clear_results)
+        summary_row.addWidget(clear_btn)
         results_layout.addLayout(summary_row)
 
-        # Table styling
         self.results_table = QTableWidget(0, 7)
-        self.results_table.setHorizontalHeaderLabels([
-            "Worker", "Maya File", "Character", "Objects", "Items", "Status", "Output File"
-        ])
-        hdr = self.results_table.horizontalHeader()
-        hdr.setStretchLastSection(True)
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)  # Worker
-        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)            # Maya File
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)   # Character
-        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)   # Objects
-        # Make the Items column interactive with a sensible default width
-        hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Interactive)        # Items
-        hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)   # Status
-        hdr.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)            # Output File
-        # Default column width for Items and a reasonable minimum for all
-        try:
-            self.results_table.setColumnWidth(4, 140)
-            hdr.setMinimumSectionSize(80)
-        except Exception:
-            pass
-        self.results_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.results_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.results_table.setAlternatingRowColors(True)
-        self.results_table.setSortingEnabled(True)
-        self.results_table.setStyleSheet(
-            """
-            QTableWidget { background-color: #2f2f2f; gridline-color: #444; border: 1px solid #444; border-radius: 6px; }
-            QHeaderView::section { background-color: #3a3a3a; color: #e0e0e0; padding: 8px; border: 1px solid #444; font-weight: 600; }
-            QTableWidget::item { padding: 6px; }
-            QTableWidget::item:selected { background-color: #355b3a; }
-            """
+        self.results_table.setHorizontalHeaderLabels(
+            ["Worker", "Shot", "Character", "Objects", "Detail", "Status", "Output file"]
         )
-        # Hide row numbers and increase row height slightly to avoid button clipping
-        self.results_table.verticalHeader().setVisible(False)
-        self.results_table.verticalHeader().setDefaultSectionSize(34)
-        results_layout.addWidget(self.results_table)
+        configure_table(self.results_table, T.ROW_HEIGHT_RICH, stretch_last=True)
+        hdr = self.results_table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        hdr.setMinimumSectionSize(64)
+        fixed_column(self.results_table, 4, 74)
+        fixed_column(self.results_table, 5, 134)
+        self.results_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.results_table.setSortingEnabled(True)
+        results_layout.addWidget(self.results_table, 1)
 
-        # Legacy list (kept for quick scan) with toggle to show/hide
-        legacy_toggle_row = QHBoxLayout()
-        self.show_legacy_list_check = QCheckBox("Show legacy list")
+        attach_empty_state(
+            self.results_table,
+            "No export runs yet",
+            "Each character of each shot gets a row here as soon as its worker starts.",
+        )
+
+        # A flat log of the same events, kept for quick scanning. Off by default.
+        legacy_row = QHBoxLayout()
+        self.show_legacy_list_check = QCheckBox("Show the flat result log")
         self.show_legacy_list_check.setChecked(False)
-        legacy_toggle_row.addWidget(self.show_legacy_list_check)
-        legacy_toggle_row.addStretch()
-        results_layout.addLayout(legacy_toggle_row)
+        legacy_row.addWidget(self.show_legacy_list_check)
+        legacy_row.addStretch(1)
+        results_layout.addLayout(legacy_row)
 
         self.results_list = QListWidget()
         self.results_list.setMaximumHeight(90)
-        self.results_list.setStyleSheet(
-            """
-            QListWidget { background-color: #2f2f2f; border: 1px solid #444; border-radius: 6px; }
-            QListWidget::item { padding: 4px 6px; }
-            """
-        )
         self.results_list.setVisible(False)
         self.show_legacy_list_check.toggled.connect(self.results_list.setVisible)
         results_layout.addWidget(self.results_list)
 
-        # Clear results button
-        clear_btn = QPushButton("Clear Results")
-        clear_btn.setStyleSheet(
-            """
-            QPushButton { background-color: #3f3f3f; color: #e2e8f0; border: 1px solid #555555; border-radius: 8px; padding: 8px 14px; font-weight: 600; font-size: 12px; }
-            QPushButton:hover { background-color: #474747; }
-            QPushButton:pressed { background-color: #3a3a3a; }
-            """
-        )
-        clear_btn.clicked.connect(self.clear_results)
-        results_layout.addWidget(clear_btn)
+        splitter.addWidget(results_group)
 
-        # Add results group to splitter
-        results_container = QWidget()
-        rc_layout = QVBoxLayout(results_container)
-        rc_layout.setContentsMargins(0, 0, 0, 0)
-        rc_layout.addWidget(results_group)
-        splitter.addWidget(results_container)
-
-        # Console output group
-        console_group = QGroupBox("Console Output")
-        console_group.setStyleSheet(
-            """
-            QGroupBox { font-weight: 600; font-size: 14px; color: #cfd8dc; border: 1px solid #4a4a4a; border-radius: 6px; margin: 10px 0; padding-top: 20px; background-color: #353535; }
-            QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 15px; padding: 2px 10px; color: #d8e2e7; background-color: #353535; border: 1px solid #4a4a4a; border-top-left-radius: 6px; border-top-right-radius: 6px; border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; font-weight: 700; }
-            """
-        )
+        # ---- console ------------------------------------------------------
+        console_group = QGroupBox("Process output")
         console_layout = QVBoxLayout(console_group)
+        console_layout.setContentsMargins(T.CARD_PADDING, T.SPACE_3, T.CARD_PADDING, T.CARD_PADDING)
+        console_layout.setSpacing(T.SPACE_2)
 
         self.console_output = QTextEdit()
         self.console_output.setReadOnly(True)
-        self.console_output.setFont(QFont("Consolas", 9))
-        self.console_output.setStyleSheet(
-            """
-            QTextEdit { background-color: #1f1f1f; color: #e0e0e0; border: 1px solid #444; border-radius: 6px; }
-            """
-        )
-        console_layout.addWidget(self.console_output)
+        self.console_output.setObjectName("console")
+        self.console_output.setPlaceholderText("mayapy output appears here once an export starts.")
+        console_layout.addWidget(self.console_output, 1)
 
-        # Console actions row
         console_actions = QHBoxLayout()
-        # Add a small right margin so the button doesn't hug the border
-        console_actions.setContentsMargins(0, 0, 8, 0)
-        self.console_autoscroll = QCheckBox("Auto-scroll")
+        console_actions.setSpacing(T.SPACE_2)
+        self.console_autoscroll = QCheckBox("Follow output")
         self.console_autoscroll.setChecked(True)
         console_actions.addWidget(self.console_autoscroll)
-        console_actions.addStretch()
-        clear_console_btn = QPushButton("Clear Console")
-        clear_console_btn.setStyleSheet(
-            """
-            QPushButton { background-color: #3f3f3f; color: #e2e8f0; border: 1px solid #555555; border-radius: 8px; padding: 6px 12px; font-weight: 600; font-size: 12px; }
-            QPushButton:hover { background-color: #474747; }
-            QPushButton:pressed { background-color: #3a3a3a; }
-            """
-        )
+        console_actions.addStretch(1)
+        clear_console_btn = QPushButton("Clear output")
         clear_console_btn.clicked.connect(self.clear_console)
         console_actions.addWidget(clear_console_btn)
         console_layout.addLayout(console_actions)
 
-        console_container = QWidget()
-        cc_layout = QVBoxLayout(console_container)
-        cc_layout.setContentsMargins(0, 0, 0, 0)
-        cc_layout.addWidget(console_group)
-        splitter.addWidget(console_container)
-
-        splitter.setSizes([450, 250])
+        splitter.addWidget(console_group)
+        splitter.setSizes([460, 240])
 
         return tab
-
     def add_result_row(self, payload: dict):
-        """Add a row to the results table from structured payload."""
+        """Add or update the row for one character of one shot."""
         try:
-            # If sorting is enabled, temporarily disable it during insertion to avoid
-            # rows being re-ordered while we populate cells (which causes blank/misaligned cells).
+            # Sorting has to be off while cells are written, or the row moves
+            # out from under us and the cells land misaligned.
             hdr = self.results_table.horizontalHeader()
             was_sorting = self.results_table.isSortingEnabled()
             sort_col = hdr.sortIndicatorSection() if was_sorting else 0
@@ -1454,67 +1040,59 @@ class MayaAlembicExporterGUI(QMainWindow):
             success = payload.get("success")
             output_file = payload.get("output_file") or ""
 
-            # Check if there's already a progress row for this file/character
-            progress_key = f"{maya_file}|{character}"
-            row = -1
-            
-            # Search for existing row
-            for r in range(self.results_table.rowCount()):
-                maya_file_item = self.results_table.item(r, 1)
-                character_item = self.results_table.item(r, 2)
-                if maya_file_item and character_item:
-                    existing_key = f"{maya_file_item.text()}|{character_item.text()}"
-                    if existing_key == progress_key:
-                        row = r
-                        break
-            
-            # If no existing row found, create a new one
+            row = self.find_result_row(maya_file, character)
             if row == -1:
                 row = self.results_table.rowCount()
                 self.results_table.insertRow(row)
 
-            # Set columns: Worker, Maya File, Character, Objects
-            self.results_table.setItem(row, 0, QTableWidgetItem(str(worker)))
+            worker_item = QTableWidgetItem(str(worker))
+            worker_item.setFont(T.mono_font())
+            self.results_table.setItem(row, 0, worker_item)
             self.results_table.setItem(row, 1, QTableWidgetItem(str(maya_file)))
             self.results_table.setItem(row, 2, QTableWidgetItem(str(character)))
-            self.results_table.setItem(row, 3, QTableWidgetItem(str(obj_count if obj_count is not None else "")))
-            # Items cell: compact label + View button
+
+            count_item = QTableWidgetItem(str(obj_count if obj_count is not None else ""))
+            count_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.results_table.setItem(row, 3, count_item)
+
+            # Detail cell: a way into the exact object list. The count already
+            # lives in the Objects column, so it is not repeated here.
             items_widget = QWidget()
             hl = QHBoxLayout(items_widget)
-            hl.setContentsMargins(0, 0, 0, 0)
-            items_label = QLabel(f"Items ({len(objects)})" if objects else "Items (0)")
-            view_btn = QPushButton("View")
-            view_btn.setFixedHeight(24)
-            view_btn.setStyleSheet(
-                """
-                QPushButton { background-color: #3f3f3f; color: #e2e8f0; border: 1px solid #555555; border-radius: 6px; padding: 4px 10px; font-weight: 600; font-size: 11px; }
-                QPushButton:hover { background-color: #474747; }
-                QPushButton:pressed { background-color: #3a3a3a; }
-                """
-            )
-            # stash objects on the button
-            view_btn.setProperty("objects", objects)
-            view_btn.setProperty("title", f"{maya_file} - {character}")
-            view_btn.clicked.connect(lambda _, b=view_btn: self.show_items_dialog(b.property("title"), b.property("objects") or []))
-            hl.addWidget(items_label)
-            hl.addStretch()
-            hl.addWidget(view_btn)
+            hl.setContentsMargins(10, 0, 10, 0)
+            hl.setSpacing(0)
+            if objects:
+                view_btn = QPushButton("View")
+                view_btn.setObjectName("link")
+                view_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                view_btn.setToolTip(f"List the {len(objects)} objects this export wrote")
+                view_btn.setProperty("objects", objects)
+                view_btn.setProperty("title", f"{maya_file} - {character}")
+                view_btn.clicked.connect(
+                    lambda _, b=view_btn: self.show_items_dialog(
+                        b.property("title"), b.property("objects") or []
+                    )
+                )
+                hl.addWidget(view_btn)
+            else:
+                empty = QLabel("--")
+                empty.setObjectName("monoValue")
+                hl.addWidget(empty)
+            hl.addStretch(1)
             self.results_table.setCellWidget(row, 4, items_widget)
 
-            # Status chip
-            status_label = QLabel("✓ Success" if success else "✗ Failed")
-            status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            status_label.setStyleSheet(
-                "background-color: #2e7d32; color: white; padding: 2px 8px; border-radius: 10px;" if success else
-                "background-color: #c62828; color: white; padding: 2px 8px; border-radius: 10px;"
+            self.results_table.setCellWidget(
+                row, 5,
+                status_cell("Succeeded", "ok") if success else status_cell("Failed", "danger"),
             )
-            self.results_table.setCellWidget(row, 5, status_label)
-            self.results_table.setItem(row, 6, QTableWidgetItem(str(output_file)))
 
-            # Update summary
+            output_item = QTableWidgetItem(str(output_file))
+            output_item.setFont(T.mono_font())
+            output_item.setToolTip(str(output_file))
+            self.results_table.setItem(row, 6, output_item)
+
             self.update_results_summary()
 
-            # Restore sorting and re-apply the previous sort order
             if was_sorting:
                 self.results_table.setSortingEnabled(True)
                 try:
@@ -1522,53 +1100,123 @@ class MayaAlembicExporterGUI(QMainWindow):
                 except Exception:
                     pass
         except Exception as e:
-            # Non-fatal; still visible in legacy list
+            # Non-fatal; the same event is still in the flat log and console.
             self.console_output.append(f"Warning: failed to add row to results table: {e}")
 
+    def find_result_row(self, maya_file, character):
+        """Row index for this shot/character pair, or -1 if it has none yet."""
+        wanted = f"{maya_file}|{character}"
+        for row in range(self.results_table.rowCount()):
+            file_item = self.results_table.item(row, 1)
+            character_item = self.results_table.item(row, 2)
+            if file_item and character_item:
+                if f"{file_item.text()}|{character_item.text()}" == wanted:
+                    return row
+        return -1
     def show_items_dialog(self, title: str, items_list: list):
-        """Small modal dialog to show exported items list."""
+        """List exactly which Maya objects an export wrote."""
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"Exported Items - {title}")
+        dlg.setWindowTitle(f"Exported objects - {title}")
         v = QVBoxLayout(dlg)
-        info = QLabel(f"{len(items_list)} item(s)")
+        v.setContentsMargins(T.CARD_PADDING, T.CARD_PADDING, T.CARD_PADDING, T.CARD_PADDING)
+        v.setSpacing(T.SPACE_3)
+
+        info = QLabel(f"{len(items_list)} object(s)")
+        info.setObjectName("muted")
         v.addWidget(info)
+
         lw = QListWidget()
-        lw.setStyleSheet(
-            """
-            QListWidget { background-color: #2f2f2f; border: 1px solid #444; border-radius: 6px; }
-            QListWidget::item { padding: 4px 6px; }
-            """
-        )
+        lw.setProperty("role", "mono")
         for it in items_list:
             lw.addItem(it)
-        v.addWidget(lw)
+        v.addWidget(lw, 1)
+
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         btns.rejected.connect(dlg.reject)
         btns.accepted.connect(dlg.accept)
         v.addWidget(btns)
-        dlg.resize(520, 380)
+        dlg.resize(560, 420)
         dlg.exec()
-
     def update_results_summary(self):
+        """Recount the result chips from the table itself."""
         total = self.results_table.rowCount()
-        success = 0
-        for r in range(total):
-            w = self.results_table.cellWidget(r, 5)
-            if isinstance(w, QLabel):
-                status_text = w.text()
-                # Check for various success indicators
-                if any(indicator in status_text for indicator in ["✓ Success", "Success", "✓"]):
-                    success += 1
-        failed = total - success
-        self.results_summary_label.setText(f"Processed: {total} • Success: {success} • Failed: {failed}")
-        # Update chips if present
-        if hasattr(self, 'summary_processed_chip'):
-            self.summary_processed_chip.setText(f"Processed: {total}")
-        if hasattr(self, 'summary_success_chip'):
-            self.summary_success_chip.setText(f"Success: {success}")
-        if hasattr(self, 'summary_failed_chip'):
-            self.summary_failed_chip.setText(f"Failed: {failed}")
-    
+        succeeded, failed = self.result_counts()
+
+        self.results_summary_label.setText(
+            f"Processed: {total} - Succeeded: {succeeded} - Failed: {failed}"
+        )
+        if hasattr(self, "summary_processed_chip"):
+            self.summary_processed_chip.set_state(f"Processed {total}", "neutral")
+        if hasattr(self, "summary_success_chip"):
+            self.summary_success_chip.set_state(
+                f"Succeeded {succeeded}", "ok" if succeeded else "neutral"
+            )
+        if hasattr(self, "summary_failed_chip"):
+            self.summary_failed_chip.set_state(
+                f"Failed {failed}", "danger" if failed else "neutral"
+            )
+
+    def result_counts(self):
+        """(succeeded, failed) across the results table."""
+        succeeded = 0
+        failed = 0
+        for row in range(self.results_table.rowCount()):
+            tone = cell_tone(self.results_table, row, 5)
+            if tone == "ok":
+                succeeded += 1
+            elif tone == "danger":
+                failed += 1
+        return succeeded, failed
+
+    def export_result_rows(self):
+        """The results table flattened for the shell's delivery view.
+
+        Yields ``(shot, character, status, tone, output)`` so the Review page
+        can mirror this table without reaching into its cell widgets.
+        """
+        rows = []
+        for row in range(self.results_table.rowCount()):
+            shot_item = self.results_table.item(row, 1)
+            character_item = self.results_table.item(row, 2)
+            output_item = self.results_table.item(row, 6)
+            tag = cell_tag(self.results_table, row, 5)
+            rows.append((
+                shot_item.text() if shot_item else "",
+                character_item.text() if character_item else "",
+                tag.text() if tag else "Pending",
+                (tag.property("tone") if tag else "neutral") or "neutral",
+                output_item.text() if output_item else "",
+            ))
+        return rows
+
+    def assigned_row_count(self):
+        """How many queued shots have at least one real character assigned."""
+        assigned = 0
+        for row in range(self.file_table.rowCount()):
+            characters = self.row_characters(row)
+            if any(name != "Not Selected" for name in characters):
+                assigned += 1
+        return assigned
+
+    def row_characters(self, row):
+        """The character names currently shown on a queue row."""
+        characters = []
+        characters_widget = self.file_table.cellWidget(row, 1)
+        if not characters_widget:
+            return characters
+        layout = characters_widget.layout()
+        if not layout:
+            return characters
+        for index in range(layout.count()):
+            widget = layout.itemAt(index).widget()
+            if not widget or widget.objectName() == "characterAddButton":
+                continue
+            child_layout = widget.layout()
+            if child_layout and child_layout.count() > 0:
+                label = child_layout.itemAt(0).widget()
+                if isinstance(label, QLabel):
+                    characters.append(label.text())
+        return characters
     def on_timeline_toggle(self, checked):
         """Handle timeline detection toggle"""
         # When auto-detect is OFF, both manual frames are used
@@ -1783,20 +1431,22 @@ class MayaAlembicExporterGUI(QMainWindow):
             self.update_character_toolbar_state()
 
     def update_character_toolbar_state(self):
-        """Enable/disable Edit/Remove/Clear based on selection & list content"""
-        has_items = self.character_objects_list.count() > 0
+        """Match the object toolbar and its count to the current selection."""
+        count = self.character_objects_list.count()
         has_selection = self.character_objects_list.currentRow() >= 0
         self.edit_object_btn.setEnabled(has_selection)
         self.remove_object_btn.setEnabled(has_selection)
-        self.clear_objects_btn.setEnabled(has_items)
+        self.clear_objects_btn.setEnabled(count > 0)
+        if hasattr(self, "character_objects_count"):
+            self.character_objects_count.setText(f"{count}" if count else "none yet")
 
     def show_character_list_context_menu(self, pos):
         """Context menu on the character objects list"""
         if not self.character_objects_list.isEnabled():
             return
         menu = QMenu(self)
-        add_action = menu.addAction("＋ Add")
-        edit_action = menu.addAction("✎ Edit")
+        add_action = menu.addAction("Add object")
+        edit_action = menu.addAction("Edit object")
         remove_action = menu.addAction("Remove")
         clear_action = menu.addAction("Clear")
         action = menu.exec(self.character_objects_list.mapToGlobal(pos))
@@ -2161,9 +1811,8 @@ class MayaAlembicExporterGUI(QMainWindow):
         # Populate table with files and character selection
         self.file_table.setRowCount(len(maya_files))
         
-        # Set minimum row height for better character display
         for row in range(len(maya_files)):
-            self.file_table.setRowHeight(row, 55)  # Slightly increased for better spacing
+            self.file_table.setRowHeight(row, T.ROW_HEIGHT_RICH)
         
         for row, file_path in enumerate(maya_files):
             # Show relative path from source directory for better organization
@@ -2176,20 +1825,18 @@ class MayaAlembicExporterGUI(QMainWindow):
             
             # Column 0: File name
             file_item = QTableWidgetItem(display_name)
-            file_item.setData(Qt.ItemDataRole.UserRole, str(file_path))  # Store full path
-            file_item.setFlags(file_item.flags() & ~Qt.ItemFlag.ItemIsEditable)  # Read-only
+            file_item.setData(Qt.ItemDataRole.UserRole, str(file_path))  # full path
+            file_item.setFlags(file_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            file_item.setFont(T.mono_font())
+            file_item.setToolTip(str(file_path))
             self.file_table.setItem(row, 0, file_item)
             
-            # Column 1: Characters list (initially with auto-detected character)
+            # Column 1: the character assignments for this shot
             characters_widget = QWidget()
-            characters_layout = QHBoxLayout(characters_widget)  # Changed to horizontal layout
-            characters_layout.setContentsMargins(4, 4, 4, 4)
-            characters_layout.setSpacing(4)
-            characters_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)  # Force left alignment
-            
-            # Make the widget scrollable if needed
-            characters_widget.setMinimumHeight(30)
-            characters_widget.setMaximumHeight(60)  # Allow some vertical space
+            characters_layout = QHBoxLayout(characters_widget)
+            characters_layout.setContentsMargins(8, 2, 8, 2)
+            characters_layout.setSpacing(6)
+            characters_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             
             # Create characters list for this file
             detected_character = self.detect_character_from_filename(display_name)
@@ -2210,15 +1857,8 @@ class MayaAlembicExporterGUI(QMainWindow):
             
             self.file_table.setCellWidget(row, 1, characters_widget)
             
-            # Column 2: Status with enhanced styling
-            status_item = QTableWidgetItem("Ready")
-            status_item.setFlags(status_item.flags() & ~Qt.ItemFlag.ItemIsEditable)  # Read-only
-            
-            # Style the status item
-            status_item.setFont(QFont("Comfortaa", 9, QFont.Weight.Bold))
-            status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            
-            self.file_table.setItem(row, 2, status_item)
+            # Column 2: per-shot export state
+            self.file_table.setCellWidget(row, 2, status_cell("Queued", "neutral"))
             
         search_info = " (recursive)" if recursive_search else ""
         self.status_label.setText(f"Found {len(maya_files)} Maya files{search_info}")
@@ -2273,122 +1913,89 @@ class MayaAlembicExporterGUI(QMainWindow):
             pass
     
     def detect_character_from_filename(self, filename):
-        """Try to detect character from filename"""
-        filename_lower = filename.lower()
-        if "sidekick" in filename_lower:
-            return "Sidekick"
-        elif "rival" in filename_lower:
-            return "Rival"
-        elif "hero" in filename_lower:
-            return "Hero"
+        """Guess which character a shot filename names.
+
+        Driven by the character library rather than a hard-coded list, so a
+        character added to config.py is detectable straight away. Matching is
+        longest-name-first, which is what makes a show with both a base
+        character and a variant resolve correctly: "SQ30_Shot01_HeroSoccer"
+        has to pick HeroSoccer, not Hero.
+
+        Separators are ignored on both sides so "Detective_Suit" is found in
+        "SQ24_Shot013_DetectiveSuit_anim.ma" and vice versa.
+        """
+        def flatten(value):
+            return "".join(ch for ch in value.lower() if ch.isalnum())
+
+        haystack = flatten(filename)
+        try:
+            import config
+            available = list(config.CHARACTER_DEFINITIONS.keys())
+        except Exception:
+            available = []
+
+        for name in sorted(available, key=len, reverse=True):
+            token = flatten(name)
+            if token and token in haystack:
+                return name
         return "Not Selected"
     
     def update_character_display(self, file_data):
-        """Update the character display for a file"""
+        """Rebuild the chip row for one shot."""
         layout = file_data['layout']
-        
-        # Clear existing widgets
+
         for i in reversed(range(layout.count())):
             child = layout.itemAt(i).widget()
             if child:
                 child.setParent(None)
-        
-        # Add character labels with remove buttons in horizontal layout
-        for i, character in enumerate(file_data['characters']):
-            char_widget = QWidget()
-            char_layout = QHBoxLayout(char_widget)
-            char_layout.setContentsMargins(2, 1, 2, 1)
-            char_layout.setSpacing(2)
-            char_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)  # Force left alignment for each character widget
-            
-            # Character label with styling; neutral style for "Not Selected"
-            char_label = QLabel(character)
-            if character == "Not Selected":
-                char_label.setStyleSheet(
-                    """
-                    QLabel {
-                        background: #3a3f47;
-                        color: #cbd5e0;
-                        padding: 4px 12px;
-                        border-radius: 6px;
-                        border: 1px solid #4a4f57;
-                        font-weight: 600;
-                        font-size: 11px;
-                        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-                        text-align: left;
-                    }
-                    """
-                )
-            else:
-                char_label.setStyleSheet(
-                    """
-                    QLabel { 
-                        background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                                  stop: 0 #4a5568, stop: 1 #2d3748); 
-                        color: #e2e8f0;
-                        padding: 4px 12px; 
-                        border-radius: 6px;
-                        border: 1px solid #4a5568;
-                        font-weight: 600;
-                        font-size: 11px;
-                        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-                        text-align: left;
-                    }
-                    QLabel:hover {
-                        background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                                  stop: 0 #5a6578, stop: 1 #3d4852);
-                        border: 1px solid #5a6578;
-                        color: #f7fafc;
-                    }
-                    """
-                )
-            char_label.setMinimumWidth(70)
-            char_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            char_layout.addWidget(char_label)
-            
-            # Remove button with dark theme styling (show for ALL characters)
-            remove_btn = QPushButton("✕")
-            remove_btn.setObjectName("characterRemoveButton")
-            remove_btn.setText("×")
-            remove_btn.setFixedSize(24, 24)
-            remove_btn.setStyleSheet("""
-                QPushButton { 
-                    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                              stop: 0 #e53e3e, stop: 1 #c53030);
-                    color: #ffffff;
-                    border: 1px solid #e53e3e;
-                    border-radius: 9px; 
-                    font-weight: bold;
-                    font-size: 10px;
-                    font-family: 'Segoe UI', Arial, sans-serif;
-                }
-                QPushButton:hover {
-                    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                              stop: 0 #fc8181, stop: 1 #e53e3e);
-                    border: 1px solid #fc8181;
-                    color: #ffffff;
-                }
-                QPushButton:pressed {
-                    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                              stop: 0 #c53030, stop: 1 #9c1d1d);
-                }
-            """)
-            # Disable remove on the single "Not Selected" placeholder; otherwise enable
-            if character == "Not Selected" and len(file_data['characters']) == 1:
-                remove_btn.setEnabled(False)
-                remove_btn.setToolTip("Add a character to replace 'Not Selected'")
-            else:
-                remove_btn.setToolTip("Remove this character from export")
-                remove_btn.clicked.connect(
-                    lambda checked=False, host=file_data.get('widget'), char=character:
-                    self.remove_character_from_file(self.find_character_widget_row(host), char)
-                )
-            char_layout.addWidget(remove_btn)
-            
-            layout.addWidget(char_widget)
-        
+
+        characters = file_data['characters']
+        only_placeholder = len(characters) == 1 and characters[0] == "Not Selected"
+        for character in characters:
+            chip = self.build_character_chip(
+                character,
+                removable=not (character == "Not Selected" and only_placeholder),
+                on_remove=lambda char=character, host=file_data.get('widget'):
+                    self.remove_character_from_file(self.find_character_widget_row(host), char),
+            )
+            layout.addWidget(chip)
+
         self.append_add_character_button(layout, file_data.get('row'), file_data.get('widget'))
 
+    def build_character_chip(self, character, removable=True, on_remove=None):
+        """One assignment chip: the character name and a way to drop it.
+
+        The label text stays the raw character name -- including the literal
+        "Not Selected" placeholder -- because the export queue reads these
+        labels back to decide which shots are eligible.
+        """
+        removable = removable and on_remove is not None
+
+        chip = QFrame()
+        chip.setObjectName("chip")
+        chip_layout = QHBoxLayout(chip)
+        chip_layout.setContentsMargins(7, 1, 3 if removable else 7, 1)
+        chip_layout.setSpacing(3)
+        chip_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+        # Index 0 has to stay the name label: the queue reads these back.
+        label = QLabel(character)
+        label.setObjectName("chipLabel")
+        label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        chip_layout.addWidget(label)
+        if character == "Not Selected":
+            T.set_prop(chip, "tone", "unset")
+            chip.setToolTip("This shot is skipped until a character is assigned")
+
+        if removable:
+            remove_btn = QPushButton("×")
+            remove_btn.setObjectName("characterRemoveButton")
+            remove_btn.setFixedSize(14, 14)
+            remove_btn.setToolTip(f"Remove {character} from this shot")
+            remove_btn.clicked.connect(lambda _checked=False: on_remove())
+            chip_layout.addWidget(remove_btn)
+
+        return chip
     def find_character_widget_row(self, characters_widget):
         """Resolve a character cell's current row after table rebuilds/deletions."""
         if characters_widget is None:
@@ -2399,11 +2006,11 @@ class MayaAlembicExporterGUI(QMainWindow):
         return -1
 
     def create_add_character_button(self, row, characters_widget=None):
-        """Create the compact add button shown at the end of each shot's character list."""
+        """The compact add affordance at the end of a shot's chip row."""
         button = QPushButton("+")
         button.setObjectName("characterAddButton")
-        button.setFixedSize(24, 24)
-        button.setToolTip("Add another character to this shot")
+        button.setFixedSize(18, 18)
+        button.setToolTip("Assign another character to this shot")
         button.clicked.connect(
             lambda checked=False, fallback=row, host=characters_widget:
             self.add_character_to_file(
@@ -2411,7 +2018,6 @@ class MayaAlembicExporterGUI(QMainWindow):
             )
         )
         return button
-
     def append_add_character_button(self, layout, row, characters_widget=None):
         layout.addWidget(self.create_add_character_button(row, characters_widget))
         layout.addStretch()
@@ -2551,95 +2157,12 @@ class MayaAlembicExporterGUI(QMainWindow):
             self.update_file_button_states()
     
     def create_character_widget(self, character, row):
-        """Create a character widget with label and remove button"""
-        char_widget = QWidget()
-        char_layout = QHBoxLayout(char_widget)
-        char_layout.setContentsMargins(2, 1, 2, 1)
-        char_layout.setSpacing(2)
-        char_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        
-        # Character label with styling
-        char_label = QLabel(character)
-        if character == "Not Selected":
-            char_label.setStyleSheet("""
-                QLabel {
-                    background: #3a3f47;
-                    color: #cbd5e0;
-                    padding: 4px 12px;
-                    border-radius: 6px;
-                    border: 1px solid #4a4f57;
-                    font-weight: 600;
-                    font-size: 11px;
-                    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-                    text-align: left;
-                }
-            """)
-        else:
-            char_label.setStyleSheet("""
-                QLabel { 
-                    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                              stop: 0 #4a5568, stop: 1 #2d3748); 
-                    color: #e2e8f0;
-                    padding: 4px 12px; 
-                    border-radius: 6px;
-                    border: 1px solid #4a5568;
-                    font-weight: 600;
-                    font-size: 11px;
-                    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-                    text-align: left;
-                }
-                QLabel:hover {
-                    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                              stop: 0 #5a6578, stop: 1 #3d4852);
-                    border: 1px solid #5a6578;
-                    color: #f7fafc;
-                }
-            """)
-        char_label.setMinimumWidth(70)
-        char_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        char_layout.addWidget(char_label)
-        
-        # Remove button
-        remove_btn = QPushButton("✕")
-        remove_btn.setObjectName("characterRemoveButton")
-        remove_btn.setText("×")
-        remove_btn.setFixedSize(24, 24)
-        remove_btn.setStyleSheet("""
-            QPushButton { 
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #e53e3e, stop: 1 #c53030);
-                color: #ffffff;
-                border: 1px solid #e53e3e;
-                border-radius: 9px; 
-                font-weight: bold;
-                font-size: 10px;
-                font-family: 'Segoe UI', Arial, sans-serif;
-            }
-            QPushButton:hover {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #fc8181, stop: 1 #e53e3e);
-                border: 1px solid #fc8181;
-                color: #ffffff;
-            }
-            QPushButton:pressed {
-                background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                          stop: 0 #c53030, stop: 1 #9c1d1d);
-            }
-        """)
-        
-        if character == "Not Selected":
-            remove_btn.setEnabled(False)
-            remove_btn.setToolTip("Add a character to replace 'Not Selected'")
-        else:
-            remove_btn.setToolTip("Remove this character from export")
-            # Connect remove functionality
-            remove_btn.clicked.connect(lambda: self.remove_character_from_file(row, character))
-        
-        char_layout.addWidget(remove_btn)
-        char_layout.addStretch()
-        
-        return char_widget
-    
+        """A single assignment chip bound to a fixed row index."""
+        return self.build_character_chip(
+            character,
+            removable=character != "Not Selected",
+            on_remove=lambda: self.remove_character_from_file(row, character),
+        )
     def remove_character_from_file(self, row, character):
         """Remove a character from a specific file row"""
         if not isinstance(row, int) or row < 0 or row >= self.file_table.rowCount():
@@ -2950,10 +2473,10 @@ class MayaAlembicExporterGUI(QMainWindow):
             context_menu.addSeparator()
             
             # Character list import/export
-            import_action = context_menu.addAction("📄 Import Character List")
+            import_action = context_menu.addAction("Import assignments")
             import_action.triggered.connect(self.import_character_list)
             
-            export_action = context_menu.addAction("💾 Export Character List") 
+            export_action = context_menu.addAction("Export assignments") 
             export_action.triggered.connect(self.export_character_list)
             
             context_menu.addSeparator()
@@ -2961,7 +2484,7 @@ class MayaAlembicExporterGUI(QMainWindow):
             clear_action.triggered.connect(self.clear_all_files)
             
             context_menu.addSeparator()
-            rescan_action = context_menu.addAction("🔄 Rescan Directory")
+            rescan_action = context_menu.addAction("Rescan source folder")
             rescan_action.triggered.connect(self.scan_maya_files)
         
         if not context_menu.isEmpty():
@@ -3066,7 +2589,12 @@ class MayaAlembicExporterGUI(QMainWindow):
             except Exception:
                 pass
             self._tmp_configs.append(tmp_path)
-            env = {"EXPORT_WORKER_ID": str(wid), "EXPORT_WORKERS_COUNT": str(workers_count), "EXPORT_PLAN_JSON": tmp_path}
+            env = {
+                "EXPORT_WORKER_ID": str(wid),
+                "EXPORT_WORKERS_COUNT": str(workers_count),
+                "EXPORT_PLAN_JSON": tmp_path,
+                "MAYA_PATH": self.maya_path_edit.text().strip() or DEFAULT_MAYA_BIN,
+            }
             w = ExportWorker(self, worker_id=wid, extra_env=env)
             w.progress_updated.connect(self.update_progress)
             w.export_finished.connect(self.on_worker_finished)
@@ -3257,71 +2785,44 @@ class MayaAlembicExporterGUI(QMainWindow):
             pass
 
     def on_progress_changed(self, file_name, character_name, percentage):
-        """Handle progress updates from export workers."""
-        # Only process if we have valid file and character names
+        """Show live per-character progress in the results table."""
         if not file_name or not character_name:
             return
-            
-        # Find or create a row for this file/character combination
-        progress_key = f"{file_name}|{character_name}"
-        
-        # Search for existing row
-        row_index = -1
-        for row in range(self.results_table.rowCount()):
-            maya_file_item = self.results_table.item(row, 1)
-            character_item = self.results_table.item(row, 2)
-            if maya_file_item and character_item:
-                existing_key = f"{maya_file_item.text()}|{character_item.text()}"
-                if existing_key == progress_key:
-                    row_index = row
-                    break
-        
-        # If no existing row found, create a placeholder row
+
+        row_index = self.find_result_row(file_name, character_name)
+
         if row_index == -1:
             row_index = self.results_table.rowCount()
             self.results_table.insertRow(row_index)
-            
-            # Find which worker sent this progress update
+
             sender_worker = self.sender()
             worker_id = "W?"
             if hasattr(sender_worker, 'worker_id'):
                 worker_id = f"W{sender_worker.worker_id}"
-            
-            # Set basic info
-            self.results_table.setItem(row_index, 0, QTableWidgetItem(worker_id))  # Worker
-            self.results_table.setItem(row_index, 1, QTableWidgetItem(file_name))  # Maya File
-            self.results_table.setItem(row_index, 2, QTableWidgetItem(character_name))  # Character
-            self.results_table.setItem(row_index, 3, QTableWidgetItem(""))  # Objects (empty for now)
-            
-            # Empty Items widget placeholder
+
+            worker_item = QTableWidgetItem(worker_id)
+            worker_item.setFont(T.mono_font())
+            self.results_table.setItem(row_index, 0, worker_item)
+            self.results_table.setItem(row_index, 1, QTableWidgetItem(file_name))
+            self.results_table.setItem(row_index, 2, QTableWidgetItem(character_name))
+            self.results_table.setItem(row_index, 3, QTableWidgetItem(""))
+
             items_widget = QWidget()
             hl = QHBoxLayout(items_widget)
-            hl.setContentsMargins(0, 0, 0, 0)
-            items_label = QLabel("Items (0)")
-            hl.addWidget(items_label)
+            hl.setContentsMargins(10, 0, 10, 0)
+            placeholder = QLabel("--")
+            placeholder.setObjectName("monoValue")
+            hl.addWidget(placeholder)
+            hl.addStretch(1)
             self.results_table.setCellWidget(row_index, 4, items_widget)
-            
-            # Empty output file
-            self.results_table.setItem(row_index, 6, QTableWidgetItem(""))  # Output File
-        
-        # Update status with percentage
-        if percentage < 100:
-            status_text = f"Exporting {percentage}%"
-            status_label = QLabel(status_text)
-            status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            status_label.setStyleSheet(
-                "background-color: #2563eb; color: white; border-radius: 6px; padding: 4px 8px; font-weight: 600; font-size: 11px;"
-            )
-        else:
-            status_text = "Processing..."
-            status_label = QLabel(status_text)
-            status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            status_label.setStyleSheet(
-                "background-color: #059669; color: white; border-radius: 6px; padding: 4px 8px; font-weight: 600; font-size: 11px;"
-            )
-        
-        self.results_table.setCellWidget(row_index, 5, status_label)
 
+            self.results_table.setItem(row_index, 6, QTableWidgetItem(""))
+
+        if percentage < 100:
+            cell = status_cell(f"Exporting {percentage}%", "running")
+        else:
+            cell = status_cell("Writing cache", "running")
+        self.results_table.setCellWidget(row_index, 5, cell)
     def update_progress(self, message):
         """Update progress display"""
         self.console_output.append(message)
@@ -3338,10 +2839,7 @@ class MayaAlembicExporterGUI(QMainWindow):
         """Handle file processing result"""
         # Update results list (on Results tab)
         item = QListWidgetItem()
-        if success:
-            item.setText(f"✓ {filename} - {message}")
-        else:
-            item.setText(f"✗ {filename} - {message}")
+        item.setText(f"{'OK  ' if success else 'FAIL'}  {filename} - {message}")
         self.results_list.addItem(item)
         
         # Update status in file table (on Export tab)
@@ -3350,12 +2848,10 @@ class MayaAlembicExporterGUI(QMainWindow):
             if file_item:
                 file_path = file_item.data(Qt.ItemDataRole.UserRole)
                 if file_path and os.path.basename(file_path) == filename:
-                    status_item = self.file_table.item(row, 2)
-                    if status_item:
-                        if success:
-                            status_item.setText("✓ Exported")
-                        else:
-                            status_item.setText(f"✗ Failed")
+                    self.file_table.setCellWidget(
+                        row, 2,
+                        status_cell("Exported", "ok") if success else status_cell("Failed", "danger"),
+                    )
                     break
     
     def export_finished(self, success, message):
@@ -3408,6 +2904,7 @@ class MayaAlembicExporterGUI(QMainWindow):
                 config_data = {
                     'source_dir': getattr(spec, 'SOURCE_DIRECTORY', ''),
                     'output_dir': getattr(spec, 'OUTPUT_DIRECTORY', ''),
+                    'maya_path': MAYA_PATH_OVERRIDE or getattr(spec, 'MAYA_PATH', DEFAULT_MAYA_BIN),
                     'start_frame': getattr(spec, 'START_FRAME', 1),
                     'end_frame': getattr(spec, 'END_FRAME', 100),
                     'character_name': getattr(spec, 'CHARACTER_NAME', 'Sidekick'),
@@ -3513,12 +3010,16 @@ class MayaAlembicExporterGUI(QMainWindow):
             char_defs_str += f'    }},\n'
         char_defs_str += "}"
 
-        config_content = f'''# Maya Alembic Exporter Configuration
+        config_content = f'''# -*- coding: utf-8 -*-
+# Maya Alembic Exporter Configuration
 # Generated by GUI at {datetime.now()}
+
+from __future__ import unicode_literals
 
 # Directories
 SOURCE_DIRECTORY = r"{self.source_dir_edit.text()}"
 OUTPUT_DIRECTORY = r"{self.output_dir_edit.text()}"
+MAYA_PATH = {(self.maya_path_edit.text().strip() or DEFAULT_MAYA_BIN)!r}
 
 # File Search Settings
 RECURSIVE_SEARCH = {self.recursive_search_check.isChecked()}
@@ -3601,6 +3102,7 @@ CROSS_CHARACTER_SEARCH = {self.cross_character_check.isChecked()}
         if self.config_data:
             self.source_dir_edit.setText(self.config_data.get('source_dir', ''))
             self.output_dir_edit.setText(self.config_data.get('output_dir', ''))
+            self.maya_path_edit.setText(self.config_data.get('maya_path', DEFAULT_MAYA_BIN))
             self.recursive_search_check.setChecked(self.config_data.get('recursive_search', True))
             self.start_frame_spin.setValue(self.config_data.get('start_frame', 1))
             self.end_frame_spin.setValue(self.config_data.get('end_frame', 100))
@@ -3651,7 +3153,7 @@ CROSS_CHARACTER_SEARCH = {self.cross_character_check.isChecked()}
         self.source_dir_edit.setText("")
         self.output_dir_edit.setText("")
         self.recursive_search_check.setChecked(True)
-        self.maya_path_edit.setText("C:\\Program Files\\Autodesk\\Maya2025\\bin")
+        self.maya_path_edit.setText(DEFAULT_MAYA_BIN)
         self.start_frame_spin.setValue(1)
         self.end_frame_spin.setValue(100)
         self.character_name_edit.setText("Sidekick")
@@ -3677,18 +3179,24 @@ CROSS_CHARACTER_SEARCH = {self.cross_character_check.isChecked()}
         self.status_label.setText("Settings reset to defaults")
 
 def main():
-    """Main application entry point"""
+    """Run the exporter on its own, outside the Command Deck shell.
+
+    The shared theme is applied here too, so the standalone window is the same
+    product as the embedded one rather than an unstyled fallback.
+    """
     app = QApplication(sys.argv)
-    
-    # Set application properties
     app.setApplicationName("Maya Alembic Exporter")
     app.setApplicationVersion("1.0")
-    app.setOrganizationName("Maya Tools")
-    
-    # Create and show main window
+    app.setOrganizationName("Cinematic Vellum")
+    app.setStyle("Fusion")
+
+    T.apply_fonts(app)
+    app.setStyleSheet(T.stylesheet())
+
     window = MayaAlembicExporterGUI()
+    window.resize(1280, 860)
     window.show()
-    
+
     sys.exit(app.exec())
 
 if __name__ == "__main__":
