@@ -6,7 +6,7 @@ from argparse import Namespace
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from houdini import headless_runner
+from houdini import headless_runner, template_state
 
 
 class FakeParm:
@@ -22,6 +22,19 @@ class FakeParm:
 
     def name(self):
         return "execute"
+
+
+class FakeContainer:
+    """Stands in for /obj/alembic1 so the state snapshot has something to walk."""
+
+    def __init__(self, children):
+        self._children = list(children)
+
+    def allSubChildren(self):
+        return list(self._children)
+
+    def path(self):
+        return "/obj/alembic1"
 
 
 class FakeNode:
@@ -83,12 +96,17 @@ class HeadlessRunnerTests(unittest.TestCase):
                     "/obj/alembic1/rop_alembic1",
                 )
             }
+            nodes["/obj/alembic1"] = FakeContainer(nodes.values())
             fake_hou = MagicMock()
             fake_hou.LoadWarning = type("LoadWarning", (Exception,), {})
             fake_hou.Error = type("HouError", (Exception,), {})
             fake_hou.node.side_effect = nodes.get
             original_hou = headless_runner.hou
+            original_state_hou = template_state.hou
             headless_runner.hou = fake_hou
+            # template_state holds its own hou reference; without patching it
+            # too the guard silently does nothing and the test proves little.
+            template_state.hou = fake_hou
             try:
                 result = headless_runner.run(
                     Namespace(
@@ -101,6 +119,7 @@ class HeadlessRunnerTests(unittest.TestCase):
                 )
             finally:
                 headless_runner.hou = original_hou
+                template_state.hou = original_state_hou
 
             self.assertEqual(result, 0)
             fake_hou.playbar.setFrameRange.assert_called_once_with(-100, 2)
@@ -134,12 +153,17 @@ class HeadlessRunnerTests(unittest.TestCase):
                 "/obj/alembic1/blendshapes1": blendshapes,
                 "/obj/alembic1/rop_alembic1": FakeNode("/obj/alembic1/rop_alembic1"),
             }
+            nodes["/obj/alembic1"] = FakeContainer(nodes.values())
             fake_hou = MagicMock()
             fake_hou.LoadWarning = type("LoadWarning", (Exception,), {})
             fake_hou.Error = type("HouError", (Exception,), {})
             fake_hou.node.side_effect = nodes.get
             original_hou = headless_runner.hou
+            original_state_hou = template_state.hou
             headless_runner.hou = fake_hou
+            # template_state holds its own hou reference; without patching it
+            # too the guard silently does nothing and the test proves little.
+            template_state.hou = fake_hou
             try:
                 result = headless_runner.run(
                     Namespace(
@@ -152,11 +176,80 @@ class HeadlessRunnerTests(unittest.TestCase):
                 )
             finally:
                 headless_runner.hou = original_hou
+                template_state.hou = original_state_hou
 
             self.assertEqual(result, 0)
             # Toggled to force a recook, then put back the way it was found.
             self.assertEqual(blendshapes.bypass_values, [False, True])
             self.assertTrue(blendshapes.isBypassed())
+
+
+class TemplateStateTests(unittest.TestCase):
+    """The guard that stops a disturbed template reaching the export."""
+
+    def _network(self, **bypassed):
+        nodes = {path: FakeNode(path, bypassed=state)
+                 for path, state in bypassed.items()}
+        container = FakeContainer(nodes.values())
+        fake_hou = MagicMock()
+        fake_hou.node.side_effect = lambda p: (
+            container if p == "/obj/alembic1" else nodes.get(p))
+        return nodes, fake_hou
+
+    def test_snapshot_records_each_node(self):
+        nodes, fake_hou = self._network(
+            **{"/obj/a": True, "/obj/b": False})
+        original = template_state.hou
+        template_state.hou = fake_hou
+        try:
+            self.assertEqual(
+                template_state.bypass_snapshot(),
+                {"/obj/a": True, "/obj/b": False},
+            )
+        finally:
+            template_state.hou = original
+
+    def test_restored_state_passes(self):
+        nodes, fake_hou = self._network(**{"/obj/a": True})
+        original = template_state.hou
+        template_state.hou = fake_hou
+        try:
+            before = template_state.bypass_snapshot()
+            # Toggled and put back, the way the refresh does it.
+            nodes["/obj/a"].bypass(False)
+            nodes["/obj/a"].bypass(True)
+            template_state.assert_restored(before)   # must not raise
+        finally:
+            template_state.hou = original
+
+    def test_disturbed_state_raises(self):
+        """The blendshape incident, reduced to its essentials."""
+        nodes, fake_hou = self._network(**{"/obj/alembic1/blendshapes1": True})
+        original = template_state.hou
+        template_state.hou = fake_hou
+        try:
+            before = template_state.bypass_snapshot()
+            # What the old refresh did: forced active regardless.
+            nodes["/obj/alembic1/blendshapes1"].bypass(False)
+            with self.assertRaises(template_state.TemplateStateError) as caught:
+                template_state.assert_restored(before)
+        finally:
+            template_state.hou = original
+        message = str(caught.exception)
+        self.assertIn("blendshapes1", message)
+        self.assertIn("Refusing to export", message)
+
+    def test_missing_network_is_not_checked(self):
+        """A template without the usual layout is skipped, not broken."""
+        fake_hou = MagicMock()
+        fake_hou.node.return_value = None
+        original = template_state.hou
+        template_state.hou = fake_hou
+        try:
+            self.assertEqual(template_state.bypass_snapshot(), {})
+            template_state.assert_restored({})       # must not raise
+        finally:
+            template_state.hou = original
 
 
 if __name__ == "__main__":

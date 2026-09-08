@@ -38,10 +38,21 @@ try:
 except ImportError:  # pragma: no cover - only importable under hython
     hou = None
 
-try:
+try:  # hython runs this as a script, with its folder on sys.path
     import review_look
-except ImportError:  # pragma: no cover - sits beside this file
-    review_look = None
+except ImportError:  # pragma: no cover - imported as houdini.flipbook_runner instead
+    try:
+        from . import review_look
+    except ImportError:
+        review_look = None
+
+try:  # hython runs this as a script, with its folder on sys.path
+    import template_state
+except ImportError:  # pragma: no cover - imported as houdini.flipbook_runner instead
+    try:
+        from . import template_state
+    except ImportError:
+        template_state = None
 
 
 def log(message: str) -> None:
@@ -140,7 +151,8 @@ def import_camera(fbx_path: Path):
 
 
 def simulate(abc_path: Path, sim_output: Path, seq: str, shot: str,
-             character: str, start_frame: int, end_frame: int) -> Path:
+             character: str, start_frame: int, end_frame: int,
+             template_bypass: dict | None = None) -> Path:
     """Cache the Vellum solve and write the simulated Alembic."""
     alembic = require_node("/obj/alembic1/alembic1")
     require_parm(alembic, "fileName").set(abc_path.as_posix())
@@ -181,6 +193,13 @@ def simulate(abc_path: Path, sim_output: Path, seq: str, shot: str,
         blendshapes.bypass(was_bypassed)
         log("  blendshapes1 refreshed (bypassed=%s, as the template has it)"
             % was_bypassed)
+
+    # Nothing the runner touches should have moved a node's bypass flag
+    # except the refresh above, which puts its own back. Checked before the
+    # export, so a disturbed template fails loudly instead of shipping.
+    if template_state is not None and template_bypass:
+        template_state.assert_restored(template_bypass)
+        log("  Template state verified against the file as loaded.")
 
     sim_output.mkdir(parents=True, exist_ok=True)
     out_path = sim_output / f"{seq}_{shot}_{character}.abc"
@@ -343,12 +362,17 @@ def run(args: argparse.Namespace) -> int:
     except hou.LoadWarning as warning:
         log(f"  [WARNING] Template loaded with warnings: {warning}")
 
+    # Snapshot before anything is touched, so the comparison covers the
+    # camera import as well as the simulation.
+    template_bypass = template_state.bypass_snapshot() if template_state else {}
+
     drop_existing_cameras()
     camera = import_camera(camera_fbx)
     log(f"  Camera: {camera.path()}")
 
     simulate(abc_path, Path(args.sim_output).expanduser().resolve(),
-             seq, shot, character, args.start_frame, end_frame)
+             seq, shot, character, args.start_frame, end_frame,
+             template_bypass)
 
     mp4 = Path(args.flipbook_output).expanduser().resolve() / \
         f"{seq}_{shot}_{character}.mp4"

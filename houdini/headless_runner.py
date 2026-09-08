@@ -17,6 +17,14 @@ try:
 except ImportError:
     hou = None
 
+try:  # hython runs this as a script, with its folder on sys.path
+    import template_state
+except ImportError:  # pragma: no cover - imported as houdini.headless_runner instead
+    try:
+        from . import template_state
+    except ImportError:
+        template_state = None
+
 
 def log(message: str) -> None:
     print(message, flush=True)
@@ -120,6 +128,8 @@ def process_file(
         target_end_frame = 1
         log("  [WARNING] Adjusted end frame to 1 (was less than 1).")
 
+    template_bypass = template_state.bypass_snapshot() if template_state else {}
+
     try:
         hou.setFrame(start_frame)
         abc_node = require_node("/obj/alembic1/alembic1")
@@ -163,6 +173,11 @@ def process_file(
             blendshapes.bypass(was_bypassed)
         else:
             log("  [WARNING] Node '/obj/alembic1/blendshapes1' not found; refresh skipped.")
+
+        # A disturbed template must not reach the export; see
+        # docs/TEMPLATE_STATE_GUARD.md.
+        if template_state is not None and template_bypass:
+            template_state.assert_restored(template_bypass)
 
         require_parm(rop_node, "trange").set(1)
         require_parm(rop_node, "f1").set(start_frame)

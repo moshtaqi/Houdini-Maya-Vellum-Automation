@@ -4,6 +4,11 @@
 
 ### Added
 
+- A template state guard. Both runners snapshot every node's bypass
+  flag when the template loads and refuse to export if anything moved
+  that they did not put back, so a disturbed template fails on the
+  first shot rather than shipping. See
+  [docs/TEMPLATE_STATE_GUARD.md](docs/TEMPLATE_STATE_GUARD.md).
 - Unified PyQt6 Command Deck.
 - Guided Maya export workflow and multi-character shot queue.
 - Headless Hython runner with template validation and progress.
@@ -63,7 +68,7 @@
   bypassed, so their delivered cloth came out roughly 1-2 units
   thicker than the artist's own solve. Both runners now snapshot the
   state, toggle to force the recook, and put it back. See
-  [docs/PROPOSED_GUARDS.md](docs/PROPOSED_GUARDS.md) for the guard
+  [docs/TEMPLATE_STATE_GUARD.md](docs/TEMPLATE_STATE_GUARD.md) for the guard
   that would have caught it.
 
 - Export success was judged with integer division under Maya 2020's Python 2.7

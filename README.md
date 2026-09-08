@@ -98,7 +98,7 @@ The Houdini runner tests mock `hou`, so they do not require Houdini.
 - [Architecture and data flow](docs/ARCHITECTURE.md)
 - [Houdini template contract](docs/TEMPLATES.md)
 - [Camera flipbooks](docs/FLIPBOOKS.md)
-- [Proposed guard: template state round-trip](docs/PROPOSED_GUARDS.md)
+- [Template state guard](docs/TEMPLATE_STATE_GUARD.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 - [Change history](CHANGELOG.md)
