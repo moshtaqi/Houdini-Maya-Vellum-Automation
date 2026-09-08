@@ -920,7 +920,8 @@ class SimulatePage(QWidget):
         attach_empty_state(
             self.file_table,
             "No Alembics staged",
-            "Set the Alembic input folder in Setup, or run the Maya extraction first.",
+            "Set the Alembic input folder on the Paths tab, or run the Maya "
+            "extraction first. Subfolders are searched.",
         )
         body.addWidget(queue_card)
 
@@ -994,7 +995,7 @@ class SimulatePage(QWidget):
         tab, layout = self._scroll_tab()
         self.input_field = PathField(
             "Alembic input", "Folder holding the extracted .abc files",
-            "Usually the Maya stage's output folder.",
+            "Subfolders are searched, so a whole sequence's output works here.",
         )
         self.templates_field = PathField(
             "HIP templates", "Folder holding CharacterName.hip files",
@@ -1379,7 +1380,14 @@ class SimulatePage(QWidget):
         template_dir = Path(self.templates_field.text()) if self.templates_field.text() else None
         files = []
         if input_dir and input_dir.is_dir():
-            files = sorted(p for p in input_dir.iterdir() if p.is_file() and p.suffix.lower() == ".abc")
+            # Recursive, to match batch_flipbook.find_alembics. The Maya stage
+            # writes each shot into its own folder, so a flat scan showed an
+            # empty queue for a sequence the batch would have processed in
+            # full. Sorting by path groups the rows by shot.
+            try:
+                files = sorted(p for p in input_dir.rglob("*.abc") if p.is_file())
+            except OSError:
+                files = []
 
         template_index = self.file_index(self.templates_field.text())
         camera_index = self.file_index(self.camera_field.text())
@@ -1401,7 +1409,13 @@ class SimulatePage(QWidget):
             if template:
                 matched += 1
 
-            name_item = QTableWidgetItem(path.name)
+            # A bare filename hides which shot folder a row came from, so
+            # nested files show their path relative to the input folder.
+            try:
+                label = path.relative_to(input_dir).as_posix()
+            except (ValueError, TypeError):
+                label = path.name
+            name_item = QTableWidgetItem(label)
             name_item.setFont(T.mono_font())
             name_item.setToolTip(str(path))
             self.file_table.setItem(row, 0, name_item)
