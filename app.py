@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -107,6 +108,9 @@ def _find_ffmpeg() -> str:
 
 
 DEFAULT_FFMPEG = _find_ffmpeg()
+
+# Long enough to swallow a burst of typing, short enough to feel immediate.
+RESCAN_DEBOUNCE_MS = 250
 
 sys.path.insert(0, str(MAYA_DIR))
 if not MAYA_CONFIG.exists() and MAYA_CONFIG_EXAMPLE.exists():
@@ -949,14 +953,20 @@ class SimulatePage(QWidget):
 
         root.addWidget(self.build_activity_panel())
 
-        self.input_field.edit.textChanged.connect(self.refresh_files)
-        self.templates_field.edit.textChanged.connect(self.refresh_files)
+        # Typing a path used to rescan the queue on every keystroke. The
+        # fields now coalesce into one rescan once typing stops.
+        self.rescan_timer = QTimer(self)
+        self.rescan_timer.setSingleShot(True)
+        self.rescan_timer.setInterval(RESCAN_DEBOUNCE_MS)
+        self.rescan_timer.timeout.connect(self.refresh_files)
+        self.input_field.edit.textChanged.connect(self.queue_rescan)
+        self.templates_field.edit.textChanged.connect(self.queue_rescan)
         for field in (self.input_field, self.templates_field, self.output_field, self.hython_field):
             field.changed.connect(self.save_settings)
         self.dry_run.toggled.connect(self.save_settings)
         self.start_frame.valueChanged.connect(self.save_settings)
 
-        self.camera_field.edit.textChanged.connect(self.refresh_files)
+        self.camera_field.edit.textChanged.connect(self.queue_rescan)
         for field in (self.camera_field, self.flipbook_output_field, self.ffmpeg_field):
             field.changed.connect(self.save_settings)
         self.flipbook_enabled.toggled.connect(self.on_flipbook_toggled)
@@ -1315,24 +1325,36 @@ class SimulatePage(QWidget):
         self.file_table.setColumnHidden(4, not enabled)
         self.cameras_stat.setVisible(enabled)
 
-    def camera_for(self, abc_name: str) -> Path | None:
-        """The shot camera FBX matching an Alembic's sequence and shot tokens."""
-        import re
+    def queue_rescan(self, *_) -> None:
+        """Ask for a rescan once the user stops typing."""
+        self.rescan_timer.start()
 
-        folder = self.camera_field.text().strip()
+    @staticmethod
+    def file_index(folder: str) -> dict[str, Path]:
+        """Lowercased filename -> path, listing the folder exactly once.
+
+        Both lookups below run for every row in the queue. Walking the
+        directory each time is what made a large queue on a network share
+        crawl.
+        """
+        folder = (folder or "").strip()
         if not folder:
-            return None
+            return {}
         directory = Path(folder)
         if not directory.is_dir():
-            return None
+            return {}
+        try:
+            return {p.name.lower(): p for p in directory.iterdir() if p.is_file()}
+        except OSError:
+            return {}
+
+    @staticmethod
+    def camera_for(abc_name: str, index: dict[str, Path]) -> Path | None:
+        """The shot camera FBX matching an Alembic's sequence and shot tokens."""
         match = re.match(r"^([^_]+)_([^_]+)_", abc_name)
         if not match:
             return None
-        wanted = f"{match.group(1)}_{match.group(2)}_Camera.fbx".lower()
-        for path in directory.iterdir():
-            if path.is_file() and path.name.lower() == wanted:
-                return path
-        return None
+        return index.get(f"{match.group(1)}_{match.group(2)}_Camera.fbx".lower())
 
     def hython_path(self) -> Path:
         value = Path(self.hython_field.text())
@@ -1351,13 +1373,16 @@ class SimulatePage(QWidget):
         return self._matched
 
     def refresh_files(self, *_) -> None:
-        from houdini.headless_runner import find_template, parse_filename
+        from houdini.headless_runner import parse_filename
 
         input_dir = Path(self.input_field.text()) if self.input_field.text() else None
         template_dir = Path(self.templates_field.text()) if self.templates_field.text() else None
         files = []
         if input_dir and input_dir.is_dir():
             files = sorted(p for p in input_dir.iterdir() if p.is_file() and p.suffix.lower() == ".abc")
+
+        template_index = self.file_index(self.templates_field.text())
+        camera_index = self.file_index(self.camera_field.text())
 
         self.file_table.setRowCount(0)
         matched = 0
@@ -1368,10 +1393,10 @@ class SimulatePage(QWidget):
             parsed = parse_filename(path.name)
             character = parsed[2] if parsed else "Unrecognised"
             end_frame = str(parsed[3]) if parsed else "--"
+            # find_template walks the folder whenever the direct name misses,
+            # which is once per unmatched row; the index answers from memory.
             template = (
-                find_template(template_dir, character)
-                if parsed and template_dir and template_dir.is_dir()
-                else None
+                template_index.get(f"{character}.hip".lower()) if parsed else None
             )
             if template:
                 matched += 1
@@ -1388,7 +1413,7 @@ class SimulatePage(QWidget):
             template_item.setFont(T.mono_font())
             self.file_table.setItem(row, 3, template_item)
 
-            camera = self.camera_for(path.name) if parsed else None
+            camera = self.camera_for(path.name, camera_index) if parsed else None
             if camera is not None:
                 cameras_found += 1
             camera_item = QTableWidgetItem(camera.name if camera else "--")
