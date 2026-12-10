@@ -242,9 +242,19 @@ def resolve_subject():
 
 def flipbook(camera, first_frame: int, end_frame: int, mp4_path: Path,
              fps: int, ffmpeg: str, keep_frames: bool,
-             look: str = "none", width: int = 0, height: int = 0) -> Path:
-    """Render the subject through the camera and encode it to H.264."""
-    book, how = resolve_subject()
+             look: str = "none", width: int = 0, height: int = 0,
+             subject=None) -> Path:
+    """Render the subject through the camera and encode it to H.264.
+
+    ``subject`` overrides the usual search of the template for its FlipBook
+    node, so a caller that has assembled its own geometry -- every character
+    in a shot together, say -- can render it through this same path instead
+    of repeating the ROP settings and the ffmpeg call.
+    """
+    if subject is not None:
+        book, how = subject, "supplied by the caller"
+    else:
+        book, how = resolve_subject()
     # This is the visibility flag: it is what the viewport, and therefore the
     # OpenGL ROP, actually draws.
     book.setDisplayFlag(True)
