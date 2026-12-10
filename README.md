@@ -3,6 +3,8 @@
 **A batch cloth pipeline for animated film: Maya scenes in, simulated Vellum
 caches and review flipbooks out, with no one opening either application.**
 
+https://github.com/user-attachments/assets/eb8bc461-5c35-4b07-bf77-9bb0fcfa6606
+
 ![The Simulate stage: every Alembic in a sequence matched to its character's Houdini template and shot camera](docs/images/simulate.png)
 
 On a feature, cloth is simulated per character per shot. A sequence can hold a
