@@ -167,8 +167,6 @@ MAYA_FILE_EXTENSIONS = ["*.ma", "*.mb"]
 
 # Character Detection Patterns
 CHARACTER_ROOT_PATTERNS = [
-    "*:Sidekick_*",
-    "*Sidekick*", 
     "*Character*",
     "*character*",
     "*Rig*",

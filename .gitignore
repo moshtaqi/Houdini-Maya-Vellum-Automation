@@ -50,3 +50,9 @@ houdini/Templates/geo/
 
 # Per-sequence config snapshots, workstation-local
 maya/config.py.*bak
+
+# Project-specific pipeline profile (paths, characters); stays local
+docs/PROJECT_PROFILE.md
+
+# Per-character review colours (production data); see the .example.json
+houdini/review_colours.json

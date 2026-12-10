@@ -598,7 +598,7 @@ class MayaAlembicExporterGUI(QMainWindow):
         name_row.setSpacing(T.SPACE_2)
         name_row.addWidget(field_label("Name"))
         self.character_name_edit = QLineEdit()
-        self.character_name_edit.setText("Sidekick")
+        self.character_name_edit.setText("Character")
         self.character_name_edit.setToolTip(
             "Also the HIP template name Houdini will look for: Name.hip"
         )
@@ -822,7 +822,7 @@ class MayaAlembicExporterGUI(QMainWindow):
         self.import_list_btn.clicked.connect(self.import_character_list)
         self.import_list_btn.setToolTip(
             "Read character assignments from a text file\n"
-            "Format: Shot11:Sidekick, or Shot26:Hero,Sidekick"
+            "Format: Shot11:Hero, or Shot26:Hero,Sidekick"
         )
         toolbar.addWidget(self.import_list_btn)
 
@@ -1267,7 +1267,7 @@ class MayaAlembicExporterGUI(QMainWindow):
         
         # Update character name field
         if character_name != "Custom":
-            self.character_name_edit.setText(character_name if character_name != "Not Selected" else "Sidekick")
+            self.character_name_edit.setText(character_name if character_name != "Not Selected" else "Character")
         
         # Enable/disable controls based on selection
         is_not_selected = character_name == "Not Selected"
@@ -1304,37 +1304,9 @@ class MayaAlembicExporterGUI(QMainWindow):
         """Load objects for selected character"""
         self.character_objects_list.clear()
         
-        # Predefined character object lists
-        character_objects = {
-            "Sidekick": [
-                "Sidekick_With_Bag_Rig_FN:Pants",
-                "Sidekick_With_Bag_Rig_FN:Sidekick_Shirt2", 
-                "Sidekick_With_Bag_Rig_FN:Sidekick_Vest",
-                "Sidekick_With_Bag_Rig_FN:bodyKif_geo",
-                "Sidekick_With_Bag_Rig_FN:band_geo",
-                "Sidekick_With_Bag_Rig_FN:Body_Geo",
-                "Sidekick_With_Bag_Rig_FN:Sidekick_Shoes"
-            ],
-            "Rival": [
-                "Rival_With_Bag_Rig_FN:Pants", 
-                "Rival_With_Bag_Rig_FN:Rival_Shirt2",
-                "Rival_With_Bag_Rig_FN:Rival_Vest",
-                "Rival_With_Bag_Rig_FN:bodyKif_geo",
-                "Rival_With_Bag_Rig_FN:band_geo",
-                "Rival_With_Bag_Rig_FN:Body_Geo",
-                "Rival_With_Bag_Rig_FN:Rival_Shoes"
-            ],
-            "Hero": [
-                "Hero_With_Bag_Rig_FN:Pants",
-                "Hero_With_Bag_Rig_FN:Hero_Shirt2",
-                "Hero_With_Bag_Rig_FN:Hero_Vest", 
-                "Hero_With_Bag_Rig_FN:bodyKif_geo",
-                "Hero_With_Bag_Rig_FN:band_geo",
-                "Hero_With_Bag_Rig_FN:Body_Geo",
-                "Hero_With_Bag_Rig_FN:Hero_Shoes"
-            ]
-        }
-        
+        # Characters are defined only in config.py (CHARACTER_DEFINITIONS).
+        character_objects = {}
+
         # Check if it's a predefined character first in config file, then fallback to hard-coded
         config_loaded = False
         
@@ -1523,7 +1495,7 @@ class MayaAlembicExporterGUI(QMainWindow):
         self.character_combo.clear()
         
         # Add built-in characters
-        built_in_characters = ["Not Selected", "Sidekick", "Rival", "Hero"]
+        built_in_characters = ["Not Selected"]
         self.character_combo.addItems(built_in_characters)
         
         # Add custom characters from config
@@ -1552,17 +1524,12 @@ class MayaAlembicExporterGUI(QMainWindow):
             QMessageBox.warning(self, "Warning", "Please add at least one object to save this character.")
             return
             
-        # Ask for confirmation if character already exists (including built-in characters)
+        # Ask for confirmation if character already exists
         current_character = self.character_combo.currentText()
         if character_name != current_character or self.character_exists(character_name):
-            if character_name in ["Sidekick", "Rival", "Hero"]:
-                reply = QMessageBox.question(self, 'Update Built-in Character', 
-                                           f"This will update the built-in character '{character_name}' with your custom objects. Do you want to continue?",
-                                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            else:
-                reply = QMessageBox.question(self, 'Character Exists', 
-                                           f"Character '{character_name}' already exists. Do you want to overwrite it?",
-                                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            reply = QMessageBox.question(self, 'Character Exists',
+                                       f"Character '{character_name}' already exists. Do you want to overwrite it?",
+                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if reply != QMessageBox.StandardButton.Yes:
                 return
         
@@ -1605,7 +1572,7 @@ class MayaAlembicExporterGUI(QMainWindow):
         character_name = self.character_combo.currentText()
         
         # Don't allow deletion of built-in characters
-        built_in_characters = ["Auto-Detect", "Sidekick", "Rival", "Hero", "Custom"]
+        built_in_characters = ["Auto-Detect", "Custom"]
         if character_name in built_in_characters:
             QMessageBox.warning(self, "Warning", f"Cannot delete built-in character '{character_name}'.")
             return
@@ -1644,7 +1611,7 @@ class MayaAlembicExporterGUI(QMainWindow):
             
             character_definitions = getattr(config, 'CHARACTER_DEFINITIONS', {})
             # Return all characters except built-in ones
-            built_in = ["Auto-Detect", "Sidekick", "Rival", "Hero", "Custom"]
+            built_in = ["Auto-Detect", "Not Selected", "Custom"]
             return [name for name in character_definitions.keys() if name not in built_in]
         except:
             return []
@@ -1806,7 +1773,7 @@ class MayaAlembicExporterGUI(QMainWindow):
             import config
             available_characters = list(config.CHARACTER_DEFINITIONS.keys()) + ["Not Selected"]
         except:
-            available_characters = ["Sidekick", "Rival", "Hero", "Not Selected"]
+            available_characters = ["Not Selected"]
         
         # Populate table with files and character selection
         self.file_table.setRowCount(len(maya_files))
@@ -1921,8 +1888,8 @@ class MayaAlembicExporterGUI(QMainWindow):
         character and a variant resolve correctly: "SQ30_Shot01_HeroSoccer"
         has to pick HeroSoccer, not Hero.
 
-        Separators are ignored on both sides so "Detective_Suit" is found in
-        "SQ24_Shot013_DetectiveSuit_anim.ma" and vice versa.
+        Separators are ignored on both sides so "Hero_Suit" is found in
+        "SQ24_Shot013_HeroSuit_anim.ma" and vice versa.
         """
         def flatten(value):
             return "".join(ch for ch in value.lower() if ch.isalnum())
@@ -2031,7 +1998,7 @@ class MayaAlembicExporterGUI(QMainWindow):
             import config
             available_characters = list(config.CHARACTER_DEFINITIONS.keys())
         except:
-            available_characters = ["Sidekick", "Rival", "Hero"]
+            available_characters = []
         
         # Get current characters for this file
         characters_widget = self.file_table.cellWidget(row, 1)
@@ -2212,9 +2179,9 @@ class MayaAlembicExporterGUI(QMainWindow):
                     self, "No Valid Mappings", 
                     "No valid shot-character mappings found in the file.\n\n"
                     "Expected formats:\n"
-                    "• Shot11:Sidekick\n"
-                    "• Shot26:Hero\n"
+                    "• Shot11:Hero\n"
                     "• Shot26:Sidekick\n"
+                    "• Shot26:Hero\n"
                     "or\n"
                     "• Shot26:Hero,Sidekick"
                 )
@@ -2296,7 +2263,7 @@ class MayaAlembicExporterGUI(QMainWindow):
                                         characters.append(label.text())
                         
                         if characters:
-                            # Format: Shot11:Sidekick,Hero
+                            # Format: Shot11:Hero,Sidekick
                             char_str = ",".join(characters)
                             assignments.append(f"{shot_name.title()}:{char_str}")
             
@@ -2342,11 +2309,11 @@ class MayaAlembicExporterGUI(QMainWindow):
             
             try:
                 # Support multiple formats:
-                # Shot11:Sidekick
-                # Shot11: Sidekick
-                # Shot26:Hero
-                # Shot26:Sidekick  (multiple lines for same shot)
-                # Shot11:Sidekick,Hero (comma-separated - still supported)
+                # Shot11:Hero
+                # Shot11: Hero
+                # Shot26:Sidekick
+                # Shot26:Hero  (multiple lines for same shot)
+                # Shot11:Hero,Sidekick (comma-separated - still supported)
                 if ':' in line:
                     shot_part, char_part = line.split(':', 1)
                     shot_name = shot_part.strip().lower()
@@ -2574,7 +2541,12 @@ class MayaAlembicExporterGUI(QMainWindow):
         self._done_workers = set()
         self._progress_rows = {}  # Track progress rows by file|character key
         # Save settings once to config.py (shared); exporters also read environment if provided
-        self.save_settings_sync()
+        try:
+            self.save_settings_sync()
+        except Exception as e:
+            self._running_workers_count = 0
+            QMessageBox.critical(self, "Error", f"Could not save settings, so the export did not start: {e}")
+            return
         for wid in range(1, workers_count + 1):
             # Create a small JSON plan file with a worker id (reserved for future file partitioning)
             plan = {"worker_id": wid}
@@ -2907,7 +2879,7 @@ class MayaAlembicExporterGUI(QMainWindow):
                     'maya_path': MAYA_PATH_OVERRIDE or getattr(spec, 'MAYA_PATH', DEFAULT_MAYA_BIN),
                     'start_frame': getattr(spec, 'START_FRAME', 1),
                     'end_frame': getattr(spec, 'END_FRAME', 100),
-                    'character_name': getattr(spec, 'CHARACTER_NAME', 'Sidekick'),
+                    'character_name': getattr(spec, 'CHARACTER_NAME', 'Character'),
                     'use_timeline': getattr(spec, 'USE_TIMELINE_RANGE', True),
                     'override_timeline': getattr(spec, 'OVERRIDE_TIMELINE', False),
                     'name_matching_mode': getattr(spec, 'NAME_MATCHING_MODE', 'exact'),
@@ -2955,46 +2927,15 @@ class MayaAlembicExporterGUI(QMainWindow):
             print(f"✓ Loaded existing CHARACTER_DEFINITIONS with {len(existing_character_definitions)} characters")
         except Exception as e:
             print(f"⚠ Could not load existing CHARACTER_DEFINITIONS, using defaults: {e}")
-            # Fallback to minimal defaults if config can't be loaded
-            existing_character_definitions = {
-                "Sidekick": {
-                    "objects": [
-                        "Sidekick_With_Bag_Rig_FN:Pants",
-                        "Sidekick_With_Bag_Rig_FN:Sidekick_Shirt2", 
-                        "Sidekick_With_Bag_Rig_FN:Sidekick_Vest",
-                        "Sidekick_With_Bag_Rig_FN:bodyKif_geo",
-                        "Sidekick_With_Bag_Rig_FN:band_geo",
-                        "Sidekick_With_Bag_Rig_FN:Body_Geo",
-                        "Sidekick_With_Bag_Rig_FN:Sidekick_Shoes"
-                    ],
-                    "detection_patterns": ["*:Sidekick_*", "*Sidekick*"]
-                },
-                "Rival": {
-                    "objects": [
-                        "Rival_With_Bag_Rig_FN:Pants", 
-                        "Rival_With_Bag_Rig_FN:Rival_Shirt2",
-                        "Rival_With_Bag_Rig_FN:Rival_Vest",
-                        "Rival_With_Bag_Rig_FN:bodyKif_geo",
-                        "Rival_With_Bag_Rig_FN:band_geo",
-                        "Rival_With_Bag_Rig_FN:Body_Geo",
-                        "Rival_With_Bag_Rig_FN:Rival_Shoes"
-                    ],
-                    "detection_patterns": ["*:Rival_*", "*Rival*"]
-                },
-                "Hero": {
-                    "objects": [
-                        "Hero_With_Bag_Rig_FN:Pants",
-                        "Hero_With_Bag_Rig_FN:Hero_Shirt2",
-                        "Hero_With_Bag_Rig_FN:Hero_Vest", 
-                        "Hero_With_Bag_Rig_FN:bodyKif_geo",
-                        "Hero_With_Bag_Rig_FN:band_geo",
-                        "Hero_With_Bag_Rig_FN:Body_Geo",
-                        "Hero_With_Bag_Rig_FN:Hero_Shoes"
-                    ],
-                    "detection_patterns": ["*:Hero_*", "*Hero*"]
-                }
-            }
-        
+            # A config.py that exists but cannot be read must not be replaced:
+            # rewriting it here would drop every character it defines.
+            config_path = os.path.join(os.path.dirname(__file__), 'config.py')
+            if os.path.exists(config_path):
+                raise RuntimeError(
+                    "config.py exists but could not be loaded ({}); fix it before "
+                    "saving so its CHARACTER_DEFINITIONS are not lost".format(e))
+            existing_character_definitions = {}
+
         # Format CHARACTER_DEFINITIONS for config file
         char_defs_str = "{\n"
         for char_name, char_data in existing_character_definitions.items():
@@ -3054,8 +2995,6 @@ MAYA_FILE_EXTENSIONS = ["*.ma", "*.mb"]
 
 # Character Detection Patterns
 CHARACTER_ROOT_PATTERNS = [
-    "*:Sidekick_*",
-    "*Sidekick*", 
     "*Character*",
     "*character*",
     "*Rig*",
@@ -3106,7 +3045,7 @@ CROSS_CHARACTER_SEARCH = {self.cross_character_check.isChecked()}
             self.recursive_search_check.setChecked(self.config_data.get('recursive_search', True))
             self.start_frame_spin.setValue(self.config_data.get('start_frame', 1))
             self.end_frame_spin.setValue(self.config_data.get('end_frame', 100))
-            self.character_name_edit.setText(self.config_data.get('character_name', 'Sidekick'))
+            self.character_name_edit.setText(self.config_data.get('character_name', 'Character'))
             self.use_timeline_check.setChecked(self.config_data.get('use_timeline', True))
             # Name matching
             self.name_matching_combo.setCurrentText(self.config_data.get('name_matching_mode', 'exact'))
@@ -3131,7 +3070,7 @@ CROSS_CHARACTER_SEARCH = {self.cross_character_check.isChecked()}
                 self.override_end_frame_check.setChecked(legacy_override)
             
             # Set character selection
-            selected_char = self.config_data.get('selected_character', 'Rival')
+            selected_char = self.config_data.get('selected_character', 'Not Selected')
             
             # Check if it's a built-in character or custom character
             available_characters = [self.character_combo.itemText(i) for i in range(self.character_combo.count())]
@@ -3156,7 +3095,7 @@ CROSS_CHARACTER_SEARCH = {self.cross_character_check.isChecked()}
         self.maya_path_edit.setText(DEFAULT_MAYA_BIN)
         self.start_frame_spin.setValue(1)
         self.end_frame_spin.setValue(100)
-        self.character_name_edit.setText("Sidekick")
+        self.character_name_edit.setText("Character")
         self.character_combo.setCurrentText("Auto-Detect")
         self.use_timeline_check.setChecked(True)
         self.override_start_frame_check.setChecked(False)

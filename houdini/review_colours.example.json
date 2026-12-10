@@ -1,0 +1,9 @@
+{
+  "hero": {
+    "source_contains": "_hero_",
+    "colours": {
+      "/Hero_Rig_FN:Shirt_Low/": [1.0, 0.85, 0.0],
+      "/Hero_Rig_FN:Shorts_Low/": [0.0, 0.18, 1.0]
+    }
+  }
+}
