@@ -17,7 +17,7 @@
   body that pass through each other (arms into the torso, forearms into the
   belly) and leaves a set gap for the cloth. Buried points are found by winding
   number, because an SDF of a self-intersecting mesh reads buried surface as
-  sitting on the surface: on the SQ16 referee it saw 258 of 1955. Any pass
+  sitting on the surface: on a test character it saw 258 of 1955. Any pass
   that folds the surface through itself is withdrawn.
 - A template state guard. Both runners snapshot every node's bypass
   flag when the template loads and refuse to export if anything moved
@@ -27,31 +27,22 @@
 - A completeness guard on Maya exports. A character is exported only if its
   whole definition resolves; otherwise the shot fails and names what is
   missing. The cast varies between shots in a sequence, and asking for a
-  character who is not in one used to produce a plausible cache of their
-  medal alone. See
+  character who is not in one used to produce a plausible cache of
+  whatever separately referenced prop happened to resolve. See
   [docs/CHARACTER_DEFINITIONS.md](docs/CHARACTER_DEFINITIONS.md).
-- The `Medal_Type02` props each soccer character wears, added to their object
-  lists. The medal is a collider the templates already expected; exports
-  without it thinned the drape at the chest.
-- Characters the selection shelf had but the config did not: `Player03`,
-  `Player04`, `Player05`, `Player06` and `Traveler`.
 - `FILE_CHARACTER_PROPS`, which attaches objects to a character for one
   specific file. Needed because what a character wears is not always fixed:
-  SQ25's medals are keyframed on their own rigs, with no constraint or parent
-  tying them to anybody, and the animators re-assigned them between scenes.
+  a prop animated on its own rig, constrained to nobody, can change hands
+  between scenes.
   Props go through the completeness guard like anything else.
 - An `EXPORT_CHARACTERS` filter, so a run can cover part of the cast without
   editing the mapping. Same shape as the existing `EXPORT_WORKER_ID` sharding.
-- `Player04A`/`Player04B` and `Player05A`/`Player05B`. SQ25 references each of
-  those rigs twice and animates the copies as different children, so each
-  instance is its own character and its own template.
 - Guidance in [docs/TEMPLATES.md](docs/TEMPLATES.md) on deriving one template
   from another: pick the base by garment topology rather than by character,
   read the cloth's `@path` out of the cache instead of composing it, and clear
   the collider trim because primitive numbers do not survive a change of cache.
-- `docs/CHARACTER_DEFINITIONS.md`, on keeping the config in step with the
-  selection shelf, why medal namespaces cannot be inferred, and how the cast
-  varies per shot.
+- `docs/CHARACTER_DEFINITIONS.md`, on writing character definitions, props
+  that change hands between shots, and how the cast varies per shot.
 - Unified PyQt6 Command Deck.
 - Guided Maya export workflow and multi-character shot queue.
 - Headless Hython runner with template validation and progress.
@@ -63,9 +54,6 @@
 - Live per-stage status and DCC runtime health in the sidebar.
 - Empty states on every table, and severity-tinted process logs.
 - An Environment panel and a template-library listing on the Overview.
-- Soccer-sequence characters: HeroSoccer, SidekickSoccer, StrikerSoccer,
-  WingerSoccer, CaptainSoccer, Player01, Player02, Player07, and Player08. Object
-  lists are transcribed from the Maya selection shelf, in shelf order.
 
 - A Flipbook tab on the Simulate screen: camera folder, MP4 output, ffmpeg
   (auto-detected), review look, resolution, frame rate and first frame. The
@@ -83,16 +71,21 @@
 
 - Character data now lives only in local configuration. The Maya exporter
   GUI no longer carries built-in characters; its character list comes from
-  `CHARACTER_DEFINITIONS` in `maya/config.py`. Per-character review colours
-  moved out of `houdini/review_look.py` into a local
-  `houdini/review_colours.json` (see `review_colours.example.json`). The
-  examples, tests and docs use placeholder character names.
+  `CHARACTER_DEFINITIONS` in `maya/config.py`. The examples, tests and
+  docs use placeholder character names.
+- The tool no longer assumes anything about a show. Removed: per-character
+  review colours (the review look is the same for everyone), the
+  fixed sequence default in the polish and combined-flipbook scripts
+  (`--sequence` is now required), the hard-coded `blendshapes1` node path
+  (Blend Shapes nodes are now found by type, under any name), and
+  rig-specific body mesh names in the polish HDAs (the default is
+  `*Body_Geo*`; set the pattern per character). `polish_penetration.py`
+  gains `--body`. The example config is two placeholder characters.
 - The HDA build scripts install to `~/Documents/houdini22.0/otls` for the
   current user instead of a fixed user path.
 
-- Templates for finished projects removed from `houdini/Templates/`; the
-  library now holds only the current show's Player rigs. Recover any of them
-  with `git checkout` if a shot needs revisiting.
+- HIP templates are no longer kept in the repository; point the tool at a
+  templates folder on your share.
 
 - Rebuilt the interface around one design system. A single sidebar replaces the
   icon rail and the stage stepper, every page now shares the same header and
@@ -119,23 +112,23 @@
   not be loaded replaced its `CHARACTER_DEFINITIONS` with three hard-coded
   characters, dropping every other definition. It now refuses to save and
   reports why.
-- Shot numbers were read only from names that spell "shot" out. SQ25 names
-  its scenes `sq25_sh01_v06_Tpose.mb`, which matched nothing, so all eight
+- Shot numbers were read only from names that spell "shot" out. A sequence
+  named its scenes `sq07_sh01_v06_Tpose.mb`, which matched nothing, so all eight
   shots fell back to the default and exported as Shot01 -- pairing every one
   of them with Shot01's camera. Abbreviated forms are now recognised, the
   shot's folder is used as a backstop, and a name that yields no shot number
   at all says so instead of quietly defaulting.
 - Exact object names were filtered by character scope, which discarded any
-  object outside the character's own rig -- including the medals, which are
-  referenced separately. Scoping still applies to normalized and fuzzy
+  object outside the character's own rig -- including props referenced
+  separately. Scoping still applies to normalized and fuzzy
   matching, where a name is being guessed at.
 - The MEL fallback for `AbcExport` built an unrunnable command: the job string
   contains `-file "path"`, and wrapping it in another pair of quotes ended the
   string early. It surfaced as `Line 1.764: Syntax error` rather than as the
   missing Alembic plugin that had sent it down that path.
-- The blendshape refresh forced `blendshapes1` active instead of
-  restoring the template's own setting. Two templates ship that node
-  bypassed, so their delivered cloth came out roughly 1-2 units
+- The Blend Shapes refresh forced the node active instead of
+  restoring the template's own setting. Templates that ship it
+  bypassed had so their delivered cloth came out roughly 1-2 units
   thicker than the artist's own solve. Both runners now snapshot the
   state, toggle to force the recook, and put it back. See
   [docs/TEMPLATE_STATE_GUARD.md](docs/TEMPLATE_STATE_GUARD.md) for the guard

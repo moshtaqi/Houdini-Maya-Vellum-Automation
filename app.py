@@ -463,8 +463,8 @@ class OverviewPage(QWidget):
         contract_card.body.addWidget(contract)
 
         example = QLabel(
-            "SQ13_Shot01_Player01_24F.abc\n"
-            "  -> Templates/Player01.hip"
+            "SQ01_Shot01_CharacterA_120F.abc\n"
+            "  -> Templates/CharacterA.hip"
         )
         example.setObjectName("codeBlock")
         example.setWordWrap(True)
@@ -1172,7 +1172,6 @@ class SimulatePage(QWidget):
         for path, purpose in (
             ("/obj/alembic1/alembic1", "Alembic input"),
             ("/obj/alembic1/vellumio1", "Vellum cache"),
-            ("/obj/alembic1/blendshapes1", "Bypass toggle"),
             ("/obj/alembic1/rop_alembic1", "Final export"),
         ):
             row = QFrame()

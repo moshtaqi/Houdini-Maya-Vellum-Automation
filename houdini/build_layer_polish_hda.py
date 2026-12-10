@@ -14,7 +14,7 @@ carries the result:
   never the pants pressed in. Moving outward cannot put cloth into the body,
   and the inner layer -- already polished against the body -- is left alone.
 * **Outward is decided by the body, not by the cloth's normals.** Garments
-  arrive with normals facing every way (on Captain, 12% of the pants' faced the
+  arrive with normals facing every way (in testing, 12% of one pair of pants' faced the
   body), so each layer's surface normal is turned to point away from the body
   before anything is measured against it.
 * **Only where one layer lies over the other.** Past the edge of a layer the
@@ -51,7 +51,7 @@ SCALE = 'detail("../unit_scale", "lp_unit_scale", 0)'
 
 BODY_FILTER = """
 // Keep only the body. A collider carries what is worn over the clothes too --
-// Captain's belt sits outside the pants -- and "away from the nearest body"
+// a belt sits outside the pants -- and "away from the nearest body"
 // measured from a belt points into the pants, which turns every garment under
 // it inside out. A body without paths is taken whole.
 if (!hasprimattrib(0, "path")) return;
@@ -614,7 +614,7 @@ def interface(asset):
              "from the body: under 10 units across is template space."))
     polish.addParmTemplate(hou.StringParmTemplate(
         "body_pattern", "Body Pattern", 1,
-        default_value=("*Body_Geo* *Sticky_Main_Bl* *fullbody_geo*",),
+        default_value=("*Body_Geo*",),
         help="Path patterns, space separated, picking the body out of input "
              "1. Only the body: a belt or anything else worn over the "
              "clothes would turn the garments under it inside out. Use * if "

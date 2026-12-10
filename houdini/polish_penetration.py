@@ -27,11 +27,12 @@ the buried-point count should reach zero.
 
 Usage (under hython):
 
-    hython polish_penetration.py --shot 04 --character Player04B \\
-        --sources D:/Production/SQ25/AlembicOut \\
-        --sims D:/Production/SQ25/Sims D:/Production/SQ25/Sims/NEW \\
-        --output D:/Production/SQ25/Sims/Polished \\
-        --hip D:/Production/SQ25/Template/Polish
+    hython polish_penetration.py --sequence SQ01 --shot 04 \\
+        --character CharacterA \\
+        --sources D:/Production/SQ01/AlembicOut \\
+        --sims D:/Production/SQ01/Sims \\
+        --output D:/Production/SQ01/Sims/Polished \\
+        --hip D:/Production/SQ01/Polish
 """
 
 from __future__ import annotations
@@ -53,16 +54,18 @@ def log(message: str) -> None:
     print(message, flush=True)
 
 
-def sim_for(shot: str, character: str, sim_dirs: list[Path]) -> Path | None:
+def sim_for(sequence: str, shot: str, character: str,
+            sim_dirs: list[Path]) -> Path | None:
     for directory in sim_dirs:
-        candidate = directory / ("SQ25_Shot%s_%s.abc" % (shot, character))
+        candidate = directory / ("%s_Shot%s_%s.abc" % (sequence, shot, character))
         if candidate.is_file():
             return candidate
     return None
 
 
-def source_for(shot: str, character: str, sources: Path) -> Path | None:
-    found = sorted(sources.rglob("SQ25_Shot%s_%s_*F.abc" % (shot, character)))
+def source_for(sequence: str, shot: str, character: str,
+               sources: Path) -> Path | None:
+    found = sorted(sources.rglob("%s_Shot%s_%s_*F.abc" % (sequence, shot, character)))
     return found[0] if found else None
 
 
@@ -117,7 +120,8 @@ f@worst = worst;
 
 
 def build(cloth_cache: Path, body_cache: Path, clearance: float,
-          voxel: float, passes: int, smoothing: int, band: int):
+          voxel: float, passes: int, smoothing: int, band: int,
+          body_pattern: str = "*Body_Geo*"):
     container = hou.node("/obj").createNode("geo", "polish")
     for child in container.children():
         child.destroy()
@@ -130,11 +134,11 @@ def build(cloth_cache: Path, body_cache: Path, clearance: float,
     extracted.parm("fileName").set(body_cache.as_posix())
     extracted.parm("loadmode").set(1)
 
-    # Only the body pushes cloth. Shoes and the medal sit outside the garment,
+    # Only the body pushes cloth. Shoes and props sit outside the garment,
     # and colliding against them would move cloth that is not in trouble.
     body = container.createNode("blast", "body_only")
     body.setFirstInput(extracted)
-    body.parm("group").set("@path=*Body_Geo*")
+    body.parm("group").set("@path=" + body_pattern)
     body.parm("grouptype").set(0)
     body.parm("negate").set(1)
 
@@ -217,8 +221,8 @@ def run(args) -> int:
 
     sources = Path(args.sources)
     sim_dirs = [Path(p) for p in args.sims]
-    cloth_cache = sim_for(args.shot, args.character, sim_dirs)
-    body_cache = source_for(args.shot, args.character, sources)
+    cloth_cache = sim_for(args.sequence, args.shot, args.character, sim_dirs)
+    body_cache = source_for(args.sequence, args.shot, args.character, sources)
     if cloth_cache is None or body_cache is None:
         log("ERROR: no cache for shot %s %s" % (args.shot, args.character))
         return 1
@@ -226,7 +230,7 @@ def run(args) -> int:
     last = end_frame(body_cache)
     container, tally, tidy = build(cloth_cache, body_cache, args.clearance,
                                    args.voxel, args.passes, args.smoothing,
-                                   args.band)
+                                   args.band, args.body)
 
     log("Polishing %s" % cloth_cache.name)
     log("  body from   %s" % body_cache.name)
@@ -266,8 +270,8 @@ def run(args) -> int:
     if args.hip:
         hip_dir = Path(args.hip)
         hip_dir.mkdir(parents=True, exist_ok=True)
-        hip_file = hip_dir / ("SQ25_Shot%s_%s_polish.hip"
-                              % (args.shot, args.character))
+        hip_file = hip_dir / ("%s_Shot%s_%s_polish.hip"
+                              % (args.sequence, args.shot, args.character))
         hou.hipFile.save(hip_file.as_posix())
         log("  network saved to %s" % hip_file)
 
@@ -283,11 +287,16 @@ def run(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sequence", required=True,
+                        help="Sequence prefix of the cache names, e.g. SQ01.")
     parser.add_argument("--shot", required=True)
     parser.add_argument("--character", required=True)
     parser.add_argument("--sources", required=True)
     parser.add_argument("--sims", nargs="+", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--body", default="*Body_Geo*",
+                        help="Path pattern of the character's body mesh in "
+                             "the extracted cache; only the body pushes cloth.")
     parser.add_argument("--hip", default=None,
                         help="Folder to save the polish network into, so it "
                              "can be opened and inspected. The character "

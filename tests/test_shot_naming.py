@@ -1,8 +1,8 @@
 """The shot and sequence tokens read out of a scene's name.
 
 A wrong shot number is silent: the cache exports, passes every integrity check,
-and then pairs the shot with another shot's camera. SQ25 hit exactly that --
-``sq25_sh01_v06_Tpose.mb`` matched no pattern, so all eight shots called
+and then pairs the shot with another shot's camera. A sequence hit exactly that --
+``sq07_sh01_v06_Tpose.mb`` matched no pattern, so all eight shots called
 themselves Shot01 -- so the parsing is pinned here against the real names from
 every sequence the pipeline has run.
 """
@@ -59,9 +59,9 @@ class ShotTokenTests(unittest.TestCase):
         self.assertEqual(self.token("SQ26_Shot03_v12"), "03")
 
     def test_abbreviated_shot(self):
-        """SQ25 abbreviates it -- the case that was silently defaulting to 01."""
-        self.assertEqual(self.token("sq25_sh01_v06_Tpose"), "01")
-        self.assertEqual(self.token("sq25_sh08_v03_Tpose"), "08")
+        """Short names abbreviate it -- the case that was silently defaulting to 01."""
+        self.assertEqual(self.token("sq07_sh01_v06_Tpose"), "01")
+        self.assertEqual(self.token("sq07_sh08_v03_Tpose"), "08")
 
     def test_filename_wins_over_folder(self):
         """A folder is the backstop, never an override."""
@@ -76,14 +76,14 @@ class ShotTokenTests(unittest.TestCase):
     def test_sequence_token(self):
         find = exporter.find_token
         patterns = exporter.SEQUENCE_PATTERNS
-        self.assertEqual(find(patterns, "sq25_sh01_v06_Tpose"), "25")
+        self.assertEqual(find(patterns, "sq07_sh01_v06_Tpose"), "07")
         self.assertEqual(find(patterns, "SQ 12_Shot07_14"), "12")
         self.assertEqual(find(patterns, "SQ49a_Shot01"), "49a")
         self.assertEqual(find(patterns, "scene_v01", "SQ26 Sim"), "26")
 
-    def test_every_sq25_scene_gets_its_own_number(self):
+    def test_every_abbreviated_scene_gets_its_own_number(self):
         """The defect in one assertion: eight scenes, eight distinct shots."""
-        names = ["sq25_sh0%d_v0%d_Tpose" % (n, n) for n in range(1, 9)]
+        names = ["sq07_sh0%d_v0%d_Tpose" % (n, n) for n in range(1, 9)]
         numbers = [self.token(name) for name in names]
         self.assertEqual(
             numbers, ["01", "02", "03", "04", "05", "06", "07", "08"])

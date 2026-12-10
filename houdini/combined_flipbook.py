@@ -1,15 +1,15 @@
 """One flipbook per shot, with every character in it at once.
 
 The per-character flipbooks answer "is this character's cloth right?". They
-cannot answer "does the shot read?", because a shot holds up to nine children
-standing shoulder to shoulder and the interesting failures -- one child's
-shirt passing through another's arm, two medals occupying the same space --
-only exist between them.
+cannot answer "does the shot read?", because when characters stand close
+together the interesting failures -- one character's garment passing through
+another's arm, two props occupying the same space -- only exist between them.
 
 Each character is assembled the way the delivered work already splits it: the
-extracted cache carries the body, shoes, socks and medal, and the simulated
-cache carries the shirt and shorts. So for each character the extracted cache
-has the simulated meshes removed and the simulated cache merged in its place.
+extracted cache carries everything that was exported (body, accessories,
+props), and the simulated cache carries the garments that were solved. So for
+each character the extracted cache has the simulated meshes removed and the
+simulated cache merged in its place.
 Which meshes to remove is read from the simulation itself rather than named
 here, so this needs no per-character configuration and no updating when a
 character is added.
@@ -25,11 +25,11 @@ with it the same way: look for the "OK" line and for the .mp4.
 
 Usage (under hython):
 
-    hython combined_flipbook.py --shot 01 \\
-        --sources D:/Production/SQ25/AlembicOut \\
-        --sims D:/Production/SQ25/Sims D:/Production/SQ25/Sims/NEW \\
-        --cameras D:/Production/SQ25/Camera \\
-        --output D:/Production/SQ25/Flipbooks/Shots \\
+    hython combined_flipbook.py --sequence SQ01 --shot 01 \\
+        --sources D:/Production/SQ01/AlembicOut \\
+        --sims D:/Production/SQ01/Sims \\
+        --cameras D:/Production/SQ01/Camera \\
+        --output D:/Production/SQ01/Flipbooks/Shots \\
         --ffmpeg ffmpeg
 """
 
@@ -81,7 +81,7 @@ def find_sims(shot: str, sim_dirs: list[Path],
 
 
 def find_source(shot: str, character: str, sources: Path) -> Path | None:
-    """The extracted cache holding this character's body, shoes and medal."""
+    """The extracted cache holding everything exported for this character."""
     matches = sorted(sources.rglob("*_Shot%s_%s_*F.abc" % (shot, character)))
     return matches[0] if matches else None
 
@@ -108,7 +108,7 @@ def cloth_textures(characters: list[str], templates: Path,
     it is read here and reapplied.
 
     This loads each template in turn, so it has to finish before any of the
-    combined scene is built -- and at up to nine templates a shot it is the
+    combined scene is built -- and with many characters in a shot it is the
     slowest part of the job. The answer does not change between shots, so
     ``cache`` keeps it in a small JSON file and reads it back on later runs.
     """
@@ -311,7 +311,8 @@ def run(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shot", required=True, help="Shot number, e.g. 01")
-    parser.add_argument("--sequence", default="SQ25")
+    parser.add_argument("--sequence", required=True,
+                        help="Sequence prefix of the cache names, e.g. SQ01.")
     parser.add_argument("--sources", required=True,
                         help="Root of the extracted Alembics")
     parser.add_argument("--sims", nargs="+", required=True,

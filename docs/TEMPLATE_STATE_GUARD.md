@@ -8,28 +8,21 @@ exit, so a mistake surfaces only in the delivered cache.
 template loads and compares it before the export. If anything moved that the
 runner did not put back, the shot fails instead of shipping.
 
-## The incident that motivated it
+## The failure that motivated it
 
-`simulate()` refreshed the blendshape node by toggling its bypass flag:
+The runners refresh Blend Shapes nodes by toggling their bypass flag. An early
+version did it like this:
 
 ```python
-blendshapes.bypass(True)
-blendshapes.bypass(False)   # always leaves it ACTIVE
+node.bypass(True)
+node.bypass(False)   # always leaves it ACTIVE
 ```
 
-That works only if every template ships the node active. Two do not:
-
-| template | `blendshapes1` as saved |
-| --- | --- |
-| `HeroSoccer.hip` | **bypassed** |
-| `SidekickSoccer.hip` | **bypassed** |
-| `StrikerSoccer.hip` | active |
-| `CaptainSoccer.hip` | active |
-| `WingerSoccer.hip` | node absent |
-
-So on Hero and Sidekick the runner switched on a deformer the artist had
-deliberately switched off. Measured against the artist's own solve of the same
-shot, from the same template and the same input:
+That works only if every template ships the node active. Templates are
+authored per character, and an artist may switch a deformer off on purpose.
+On those templates the runner silently switched it back on. Measured against
+the artist's own solve of the same shot, from the same template and the same
+input:
 
 | | max point deviation |
 | --- | --- |
@@ -38,10 +31,15 @@ shot, from the same template and the same input:
 
 The remaining 0.1 is Vellum's threading non-determinism. The defect was roughly
 twenty-five times the solver's noise floor -- and it still looked right in a
-flipbook, because at those framings a couple of units of thickness is invisible.
+flipbook, because at review framings a couple of units of thickness is
+invisible.
 
 Verification checked frame counts, file integrity, container format and naming.
 All of it passed, because all of it was true. Nothing looked at the geometry.
+
+The refresh now restores each node's own setting
+(`template_state.refresh_nodes`), and this guard makes sure nothing else can
+do the same thing unnoticed.
 
 ## What the guard does
 
@@ -55,7 +53,7 @@ On a violation it raises `TemplateStateError`:
 
 ```
 Refusing to export -- the delivered cache would not match the template.
-  /obj/alembic1/blendshapes1: template has bypassed=True, run left it False
+  /obj/alembic1/wrinkle_blend: template has bypassed=True, run left it False
 ```
 
 Both `flipbook_runner.simulate()` and `headless_runner.process_file()` snapshot

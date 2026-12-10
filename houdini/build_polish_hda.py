@@ -2,7 +2,7 @@
 
 Pushes simulated cloth back out of the body after the solve, without
 re-simulating. It is houdini/polish_penetration.py as a node: the same
-measure / blur / apply passes that polished SQ25 and SQ14, with the parts that
+measure / blur / apply passes as the batch script, with the parts that
 script hardcoded made into parameters and its guards built in.
 
 What carries the result, and is therefore not exposed:
@@ -49,7 +49,7 @@ SCALE = 'detail("../unit_scale", "polish_unit_scale", 0)'
 # --- the network -----------------------------------------------------------
 
 BODY_FILTER = """
-// Keep only the body. Shoes, medals and chairs sit outside the garment, and
+// Keep only the body. Shoes, props and chairs sit outside the garment, and
 // pushing cloth away from them would move cloth that is not in trouble.
 string patterns[] = split(chs("../body_pattern"));
 string path = prim(0, "path", @primnum);
@@ -208,7 +208,7 @@ JITTER = """
 // Measured absolutely, against the size of the correction -- not as a ratio
 // against how far the cloth moved, which manufactures alarm in any frame
 // where the character is nearly still. Over points corrected by more than
-// 0.02 cm, as SQ25 was measured, so the numbers compare.
+// 0.02 cm, so the numbers compare between runs.
 int n = npoints(0);
 int moved = 0;
 float changed = 0.0;
@@ -451,10 +451,10 @@ def interface(asset):
              "from the body: under 10 units across is template space."))
     polish.addParmTemplate(hou.StringParmTemplate(
         "body_pattern", "Body Pattern", 1,
-        default_value=("*Body_Geo* *Sticky_Main_Bl* *fullbody_geo*",),
+        default_value=("*Body_Geo*",),
         help="Path patterns, space separated, picking the body out of input "
-             "2. Only the body pushes cloth. Hero's body is Sticky_Main_Bl "
-             "and the goalkeeper's fullbody_geo. Use * if input 2 is already "
+             "2. Only the body pushes cloth. Match it to how your rigs name the "
+             "body mesh; list several if they differ. Use * if input 2 is already "
              "the body. Matching nothing is an error."))
     polish.addParmTemplate(hou.FloatParmTemplate(
         "clearance", "Clearance (cm)", 1, default_value=(0.1,),
@@ -474,7 +474,7 @@ def interface(asset):
     polish.addParmTemplate(hou.ToggleParmTemplate(
         "crevice_fallback", "Crevice Fallback", 1,
         help="Where the field has no clear way out (armpits), push along the "
-             "cloth's normal. Measured on SQ25 it barely helps; crevices "
+             "cloth's normal. In testing it barely helps; crevices "
              "remain the known gap."))
     group.append(polish)
 
@@ -537,7 +537,7 @@ def interface(asset):
             " - v goes stale unless Update Velocity is on.",
             "",
             "Hidden meshes: load the character with hidden meshes on when",
-            "the body is hidden in Maya (the goalkeeper's is).",
+            "the body is hidden in Maya (some rigs hide it).",
             "",
             "Run folds before this, not after: folds can push cloth back in.",
         )))

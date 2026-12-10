@@ -37,9 +37,18 @@ class FakeContainer:
         return "/obj/alembic1"
 
 
+class FakeType:
+    def __init__(self, name):
+        self._name = name
+
+    def name(self):
+        return self._name
+
+
 class FakeNode:
-    def __init__(self, path, bypassed=False):
+    def __init__(self, path, bypassed=False, node_type="null"):
         self._path = path
+        self._type = FakeType(node_type)
         self.parameters = {}
         self.bypass_values = []
         self._bypassed = bypassed
@@ -60,20 +69,23 @@ class FakeNode:
     def isBypassed(self):
         return self._bypassed
 
+    def type(self):
+        return self._type
+
 
 class HeadlessRunnerTests(unittest.TestCase):
     def test_supported_filename_formats(self):
         self.assertEqual(
-            headless_runner.parse_filename("SQ04_Shot01_Chef200F.abc"),
-            ("SQ04", "Shot01", "Chef", 200),
+            headless_runner.parse_filename("SQ04_Shot01_CharacterA200F.abc"),
+            ("SQ04", "Shot01", "CharacterA", 200),
         )
         self.assertEqual(
-            headless_runner.parse_filename("SQ04_Shot02_Mr_Incredible_150.abc"),
-            ("SQ04", "Shot02", "Mr_Incredible", 150),
+            headless_runner.parse_filename("SQ04_Shot02_Character_B_150.abc"),
+            ("SQ04", "Shot02", "Character_B", 150),
         )
         self.assertEqual(
-            headless_runner.parse_filename("SQ04_Shot01_Waiter_2F.abc"),
-            ("SQ04", "Shot01", "Waiter", 2),
+            headless_runner.parse_filename("SQ04_Shot01_CharacterC_2F.abc"),
+            ("SQ04", "Shot01", "CharacterC", 2),
         )
 
     def test_full_mocked_batch(self):
@@ -84,18 +96,20 @@ class HeadlessRunnerTests(unittest.TestCase):
             output_dir = base / "output"
             input_dir.mkdir()
             templates_dir.mkdir()
-            (input_dir / "SQ04_Shot01_Waiter_42F.abc").touch()
-            (templates_dir / "Waiter.hip").touch()
+            (input_dir / "SQ04_Shot01_CharacterC_42F.abc").touch()
+            (templates_dir / "CharacterC.hip").touch()
 
             nodes = {
                 path: FakeNode(path)
                 for path in (
                     "/obj/alembic1/alembic1",
                     "/obj/alembic1/vellumio1",
-                    "/obj/alembic1/blendshapes1",
                     "/obj/alembic1/rop_alembic1",
                 )
             }
+            # Any name: refresh finds these nodes by type.
+            nodes["/obj/alembic1/wrinkle_blend"] = FakeNode(
+                "/obj/alembic1/wrinkle_blend", node_type="blendshapes::2.0")
             nodes["/obj/alembic1"] = FakeContainer(nodes.values())
             fake_hou = MagicMock()
             fake_hou.LoadWarning = type("LoadWarning", (Exception,), {})
@@ -125,7 +139,7 @@ class HeadlessRunnerTests(unittest.TestCase):
             fake_hou.playbar.setFrameRange.assert_called_once_with(-100, 2)
             self.assertTrue(nodes["/obj/alembic1/vellumio1"].parm("execute").pressed)
             self.assertTrue(nodes["/obj/alembic1/rop_alembic1"].parm("execute").pressed)
-            blendshapes = nodes["/obj/alembic1/blendshapes1"]
+            blendshapes = nodes["/obj/alembic1/wrinkle_blend"]
             self.assertEqual(blendshapes.bypass_values, [True, False])
             # Started active, so it must end active.
             self.assertFalse(blendshapes.isBypassed())
@@ -133,9 +147,8 @@ class HeadlessRunnerTests(unittest.TestCase):
     def test_bypassed_blendshapes_stays_bypassed(self):
         """A node the template ships bypassed must still be bypassed after a run.
 
-        The refresh toggle used to force this node active regardless, which
-        silently thickened the delivered cloth on the two characters whose
-        templates disable it.
+        A refresh toggle that forces it active regardless silently changes
+        the delivered cloth for any template that disables it.
         """
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
@@ -143,10 +156,11 @@ class HeadlessRunnerTests(unittest.TestCase):
             templates_dir = base / "templates"
             input_dir.mkdir()
             templates_dir.mkdir()
-            (input_dir / "SQ04_Shot01_Waiter_42F.abc").touch()
-            (templates_dir / "Waiter.hip").touch()
+            (input_dir / "SQ04_Shot01_CharacterC_42F.abc").touch()
+            (templates_dir / "CharacterC.hip").touch()
 
-            blendshapes = FakeNode("/obj/alembic1/blendshapes1", bypassed=True)
+            blendshapes = FakeNode("/obj/alembic1/blendshapes1", bypassed=True,
+                                   node_type="blendshapes")
             nodes = {
                 "/obj/alembic1/alembic1": FakeNode("/obj/alembic1/alembic1"),
                 "/obj/alembic1/vellumio1": FakeNode("/obj/alembic1/vellumio1"),
@@ -223,7 +237,7 @@ class TemplateStateTests(unittest.TestCase):
             template_state.hou = original
 
     def test_disturbed_state_raises(self):
-        """The blendshape incident, reduced to its essentials."""
+        """A refresh that leaves a node enabled the template ships bypassed."""
         nodes, fake_hou = self._network(**{"/obj/alembic1/blendshapes1": True})
         original = template_state.hou
         template_state.hou = fake_hou
@@ -238,6 +252,28 @@ class TemplateStateTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("blendshapes1", message)
         self.assertIn("Refusing to export", message)
+
+    def test_refresh_matches_type_not_name(self):
+        """Only nodes of a refresh type are toggled, whatever they are called."""
+        nodes = {
+            "/obj/alembic1/blendshapes1": FakeNode(
+                "/obj/alembic1/blendshapes1", node_type="null"),
+            "/obj/alembic1/my_blend": FakeNode(
+                "/obj/alembic1/my_blend", bypassed=True, node_type="blendshapes::2.0"),
+        }
+        container = FakeContainer(nodes.values())
+        fake_hou = MagicMock()
+        fake_hou.node.side_effect = lambda p: (
+            container if p == "/obj/alembic1" else nodes.get(p))
+        original = template_state.hou
+        template_state.hou = fake_hou
+        try:
+            refreshed = template_state.refresh_nodes()
+        finally:
+            template_state.hou = original
+        self.assertEqual(refreshed, [("/obj/alembic1/my_blend", True)])
+        self.assertEqual(nodes["/obj/alembic1/blendshapes1"].bypass_values, [])
+        self.assertTrue(nodes["/obj/alembic1/my_blend"].isBypassed())
 
     def test_missing_network_is_not_checked(self):
         """A template without the usual layout is skipped, not broken."""

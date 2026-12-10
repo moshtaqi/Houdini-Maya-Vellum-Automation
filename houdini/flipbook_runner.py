@@ -60,7 +60,7 @@ def log(message: str) -> None:
 
 
 def parse_abc_name(name: str):
-    """``SQ13_Shot01_Player01_24F.abc`` -> ``("SQ13", "Shot01", "Player01", 24)``."""
+    """``SQ01_Shot01_CharacterA_120F.abc`` -> ``("SQ01", "Shot01", "CharacterA", 120)``."""
     stem = Path(name).stem
     match = re.match(r"^([^_]+)_([^_]+)_(.+?)_(\d+)F$", stem, re.IGNORECASE)
     if not match:
@@ -138,7 +138,7 @@ def import_camera(fbx_path: Path):
         log(f"  [WARNING] {len(cameras)} cameras in the FBX; using {cameras[0].name()}")
 
     # importFBX names the subnet after the whole path, which gives something
-    # like Z__AutomationTest_SQ13_Camera_SQ13_Shot01_Camera_fbx. Rename it to
+    # like D__Production_SQ01_Camera_SQ01_Shot01_Camera_fbx. Rename it to
     # match what importing the file by hand produces.
     for node in new:
         if node.type().name() == "subnet":
@@ -182,17 +182,12 @@ def simulate(abc_path: Path, sim_output: Path, seq: str, shot: str,
     else:
         log("  [WARNING] /obj/alembic1/vellumio1 not found; skipping cache.")
 
-    blendshapes = hou.node("/obj/alembic1/blendshapes1")
-    if blendshapes is not None:
-        # Toggling forces the node to recook, but the template's own setting
-        # has to come back. Some characters ship this node deliberately
-        # bypassed; leaving it enabled silently thickens the delivered cloth,
-        # and the flipbook is far enough away that it still looks right.
-        was_bypassed = blendshapes.isBypassed()
-        blendshapes.bypass(not was_bypassed)
-        blendshapes.bypass(was_bypassed)
-        log("  blendshapes1 refreshed (bypassed=%s, as the template has it)"
-            % was_bypassed)
+    if template_state is not None:
+        # Recook nodes that cache their input, keeping each one's bypass:
+        # leaving one enabled that the template ships bypassed changes the
+        # delivered cloth, and the flipbook is too far away to show it.
+        for path, was_bypassed in template_state.refresh_nodes():
+            log(f"  Refreshed {path} (bypassed={was_bypassed}, as the template has it)")
 
     # Nothing the runner touches should have moved a node's bypass flag
     # except the refresh above, which puts its own back. Checked before the

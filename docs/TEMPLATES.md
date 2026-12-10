@@ -1,19 +1,20 @@
 # Houdini Template Contract
 
 > HIP templates are **not** kept in this repository. They are production
-> assets, and the repository is public. Keep them on the share (for this show,
-> `D:\Production\Templates`) and point the batch at them with `--templates`, or set the
-> HIP templates folder on the Simulate screen. `houdini/Templates/` is
-> gitignored so a local working copy never gets committed.
+> assets. Keep them on your project share and point the batch at them with
+> `--templates`, or set the HIP templates folder on the Simulate screen.
+> `houdini/Templates/` is gitignored so a local working copy never gets
+> committed.
 
 The Alembic character token must match a HIP filename:
 
 ```text
-SQ13_Shot01_Player01_24F.abc
-houdini/Templates/Player01.hip
+SQ01_Shot01_CharacterA_120F.abc
+Templates/CharacterA.hip
 ```
 
-Matching is case-insensitive.
+Matching is case-insensitive. One template per character (or per costume:
+`CharacterA_Winter.hip` is matched by `SQ01_Shot01_CharacterA_Winter_120F.abc`).
 
 ## Required Nodes
 
@@ -22,20 +23,29 @@ Matching is case-insensitive.
 | `/obj/alembic1/alembic1` | `fileName` | Alembic input |
 | `/obj/alembic1/rop_alembic1` | `filename`, `trange`, `f1`, `f2`, `execute` | Final export |
 
-Expected production nodes:
+Expected nodes:
 
 | Node | Action | Purpose |
 | --- | --- | --- |
 | `/obj/alembic1/vellumio1` | `execute` | Cache Vellum |
-| `/obj/alembic1/blendshapes1` | bypass toggle | Refresh state |
+
+Everything else inside the template is the artist's: garment blasts, constraints,
+pins, cleanups. The runner does not care what they are called.
+
+**Nodes refreshed by type.** Some nodes hold on to what they last cooked and
+are not recooked when the runner swaps the Alembic underneath them. The runner
+finds every node of those types under `/obj/alembic1` (today: Blend Shapes) and
+toggles its bypass to force a recook, putting each node's own bypass setting
+back afterwards. Name them anything; add or leave them out freely. The types
+are listed in `REFRESH_NODE_TYPES` in `houdini/template_state.py`.
 
 ## Supported Filenames
 
 ```text
-SQ13_Shot01_Player01_24F.abc
-SQ13_Shot05_Player01_75F.abc
-SQ13_Shot05_Player01_75.abc
-SQ04_Shot02_Mr_Incredible_150.abc
+SQ01_Shot01_CharacterA_120F.abc
+SQ01_Shot05_CharacterA_75F.abc
+SQ01_Shot05_CharacterA_75.abc
+SQ04_Shot02_Character_B_150.abc
 ```
 
 Character names may contain underscores.
@@ -45,64 +55,61 @@ Character names may contain underscores.
 1. Duplicate a working template.
 2. Verify the required nodes and parameters.
 3. Name it after the character token.
-4. Add it to `houdini/Templates/`.
+4. Put it in the templates folder.
 5. Refresh the Simulate queue and confirm the match.
 
 ## Deriving One Template From Another
 
 Step 1 above is only cheap when the garment matches. A template's pin masks are
 painted on one particular mesh, so **pick the base by topology, not by
-character**. SQ25's new players needed shirts of 5,484 points and 5,388
-primitives, which is Striker's shirt exactly; Hero's (22,250) and Captain's
-(15,178) are different meshes, and their painted masks would have landed on
-nothing.
+character**. Two characters wearing the same garment mesh (same point *and*
+primitive counts) can share a base template; a different mesh means the
+painted masks land on nothing.
 
-Four things in a template are bound to a character. Two follow automatically,
-two do not:
+Parts of a template are bound to a character in different ways:
 
 | what | how it is bound | on a copy |
 | --- | --- | --- |
-| `shirt`, `short` blasts | `@path=...` naming the cloth | must be repointed |
-| `collision` blast | expression reading the two above | follows on its own |
-| `blast1` (collider trim) | a list of primitive **numbers** | must be cleared |
-| `shirt_clean_up_mesh`, `shorts_clean_up_mesh` | primitive numbers, but indexed into the garment | carry over if the garment is identical |
+| garment blasts | `@path=...` naming the cloth | must be repointed |
+| collision blast | an expression reading the garment blasts | follows on its own |
+| collider trims by primitive number | a list of primitive **numbers** | must be cleared or redone |
+| garment cleanups by primitive number | numbers indexed into the garment | carry over only if the garment is identical |
 
 Primitive numbers are the trap. They depend on which meshes are in the cache
-and the order Alembic writes them, so `blast1`'s list -- which trims a couple
-of thousand body and sleeve primitives out of the collider -- deletes arbitrary
-geometry on anyone else's cache. Clearing it keeps the whole body and the medal
-as collider, which is the conservative reading. Whether the trim is worth
-recreating is a question for the flipbook, after the first shot.
+and the order Alembic writes them, so a collider trim saved as numbers deletes
+arbitrary geometry on anyone else's cache. Clearing it keeps the whole body as
+collider, which is the conservative reading; whether to recreate the trim is a
+question for the flipbook, after the first shot.
 
-The garment cleanups are safe only because the garment is verified identical
+Garment cleanups carry over only because the garment is verified identical
 first. Check points *and* primitives; they are not the same test.
 
 ### Read the cloth path out of the cache
 
-Do not compose the `@path=` pattern from the mesh name. The shape suffix is not
-a convention: these player rigs name a shape `Shirt_Low_Shape` where Striker's
-names hers `ShirtShape`. A composed pattern matched nothing, and that failure
-is silent -- the blast yields empty geometry, the solver has nothing to solve,
-and the shot still reports success.
+Do not compose the `@path=` pattern from the mesh name. Shape suffixes are not
+a convention: one rig names a shape `Shirt_Low_Shape`, another `ShirtShape`. A
+composed pattern that matches nothing fails silently -- the blast yields empty
+geometry, the solver has nothing to solve, and the shot still reports success.
 
 Load the character's own cache, read its distinct `path` values, and match on
 the **transform** (the first component) rather than the shape:
 
 ```
-/SoccerPlayer04_Rig_FN:Shirt_Low/SoccerPlayer04_Rig_FN:Shirt_Low_Shape
- ^-------------- match this ----^
+/CharacterA_Rig:Shirt_Geo/CharacterA_Rig:Shirt_GeoShape
+ ^------ match this -----^
 ```
 
 ### Confirm it before simulating
 
 Cook the copy and compare against the base: the cloth blasts should report the
 same primitive and point counts, the garment cleanups likewise, and the
-collider should list the body and that character's medal. An empty blast is the
+collider should hold the body and anything worn over it. An empty blast is the
 failure to look for.
 
 ### Worn props need no wiring
 
-`collision` removes only the shirt and shorts, so everything else in the cache
-is already collision geometry -- body, socks, and the medal included. Getting
-a prop to collide is therefore an *export* question, not a template one: put it
-in the cache and the solver collides against it.
+If the collision blast removes only the simulated garments, everything else in
+the cache is already collision geometry -- body, shoes, and any prop exported
+with the character. Getting a prop to collide is therefore an *export*
+question, not a template one: put it in the character's definition (or in
+`FILE_CHARACTER_PROPS` for one shot) and the solver collides against it.

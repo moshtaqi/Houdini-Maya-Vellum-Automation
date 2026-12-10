@@ -4,11 +4,10 @@ A runner opens a HIP, changes a handful of parameters, executes a ROP, and
 never saves. Anything else it disturbs is invisible: the scene is discarded at
 exit, so a mistake shows up only in the delivered cache.
 
-That is exactly how the blendshape incident happened. The refresh toggle left
-``blendshapes1`` active on the two templates that ship it bypassed, and the
-cloth came out thicker than the artist's own solve on every shot for those
-characters. Frame counts, file sizes and naming were all correct, so nothing
-caught it.
+A refresh toggle that leaves a Blend Shapes node enabled on a template that
+ships it bypassed is the typical case: the cloth comes out thicker than the
+artist's own solve on every shot, while frame counts, file sizes and naming
+are all correct, so nothing catches it.
 
 Taking a snapshot of every node's bypass flag on load and comparing before the
 export turns that class of mistake into a loud failure on the first shot. It is
@@ -60,6 +59,44 @@ def bypass_snapshot(root: str = DEFAULT_ROOT) -> dict:
         except Exception:
             continue
     return state
+
+
+# Node types that hold on to what they last cooked and are not recooked when a
+# headless run swaps the Alembic underneath them. Toggling bypass forces it.
+REFRESH_NODE_TYPES = ("blendshapes",)
+
+
+def _base_type(node) -> str:
+    """``blendshapes::2.0`` -> ``blendshapes``; empty if the type is unreadable."""
+    try:
+        return node.type().name().split("::")[0].lower()
+    except Exception:
+        return ""
+
+
+def refresh_nodes(root: str = DEFAULT_ROOT,
+                  types: tuple = REFRESH_NODE_TYPES) -> list:
+    """Force every node of ``types`` under ``root`` to recook.
+
+    Each node's own bypass setting comes back afterwards: a template may ship
+    one deliberately bypassed, and leaving it enabled changes the cloth.
+    Found by type rather than by name, so a template is free to name, add or
+    leave out these nodes. Returns ``(path, was_bypassed)`` per node.
+    """
+    if hou is None:
+        return []
+    container = hou.node(root)
+    if container is None:
+        return []
+    refreshed = []
+    for node in container.allSubChildren():
+        if _base_type(node) not in types:
+            continue
+        was_bypassed = node.isBypassed()
+        node.bypass(not was_bypassed)
+        node.bypass(was_bypassed)
+        refreshed.append((node.path(), was_bypassed))
+    return refreshed
 
 
 def assert_restored(before: dict, root: str = DEFAULT_ROOT) -> None:

@@ -1,4 +1,4 @@
-﻿# Maya Alembic Exporter Configuration
+# Maya Alembic Exporter Configuration
 # -*- coding: utf-8 -*-
 # Repository-safe default configuration
 
@@ -24,135 +24,50 @@ OVERRIDE_END_FRAME = False
 # Naming Configuration
 CHARACTER_NAME = ""
 
-# Multiple Character Definitions
-# ==============================
-# Define different characters and their specific objects
+# Character Definitions
+# =====================
+# One entry per character: the meshes an export selects, and the patterns
+# that recognise the character's rig in a scene. The key is the handoff name:
+# the Alembic is written as <SEQ>_<Shot>_<Key>_<EndFrame>F.abc and Houdini
+# looks for Templates/<Key>.hip. Copy an entry per character and edit it to
+# match your rigs; nothing in the tool assumes these names.
+#
+# Use exact node names (namespace included) with NAME_MATCHING_MODE "exact".
+# A full DAG path ("Rig:Grp|Rig:Shirt") disambiguates a name that appears
+# twice in one rig. With "exact" and a complete definition required, a shot
+# where any listed mesh is missing fails instead of exporting a partial cache.
 CHARACTER_DEFINITIONS = {
-    # --- Soccer sequence ---------------------------------------------------
-    # Object lists mirror the selection shelf buttons in
-    # maya/2020/prefs/shelves/shelf_Custom.mel, in the same order, so an
-    # export selects exactly what clicking the shelf button selects.
-    # Note that the rig namespaces do not match these character names
-    # (Hero_Rig_FN -> HeroSoccer, SoccerPlayer02_Rig_FN -> Player02),
-    # which is why each entry carries an explicit detection pattern.
-    "HeroSoccer": {
+    "CharacterA": {
         "objects": [
-            "Hero_Rig_FN:Shirt_Low",
-            "Hero_Rig_FN:Shorts_Low",
-            "Hero_Rig_FN:ArmBand_Low",
-            "Hero_Rig_FN:Sticky_Main_Bl",
-            "Hero_Rig_FN:Socks_Low",
-            "Hero_Rig_FN:Shoes_Low",
+            "CharacterA_Rig:Body_Geo",
+            "CharacterA_Rig:Shirt_Geo",
+            "CharacterA_Rig:Pants_Geo",
+            "CharacterA_Rig:Shoes_Geo",
         ],
         "detection_patterns": [
-            "Hero_Rig_FN:*",
+            "CharacterA_Rig:*",
         ]
     },
-    "SidekickSoccer": {
+    "CharacterB": {
         "objects": [
-            "Sidekick_Rig_FN:Socks",
-            "Sidekick_Rig_FN:Body_Geo",
-            "Sidekick_Rig_FN:Shorts",
-            "Sidekick_Rig_FN:Shirt1",
-            "Sidekick_Rig_FN:Shoes",
+            "CharacterB_Rig:Body_Geo",
+            "CharacterB_Rig:Dress_Geo",
         ],
         "detection_patterns": [
-            "Sidekick_Rig_FN:*",
-        ]
-    },
-    "StrikerSoccer": {
-        "objects": [
-            "Striker_Rig_FN:Shirt",
-            "Striker_Rig_FN:Shorts",
-            "Striker_Rig_FN:Body_Geo",
-            "Striker_Rig_FN:Sleeves_Low",
-            "Striker_Rig_FN:Necklace_Low",
-            "Striker_Rig_FN:Shoes",
-            "Striker_Rig_FN:Socks_Low",
-        ],
-        "detection_patterns": [
-            "Striker_Rig_FN:*",
-        ]
-    },
-    "WingerSoccer": {
-        "objects": [
-            "Winger_Rig_FN:Shorts_Low",
-            "Winger_Rig_FN:Shirt_Low",
-            "Winger_Rig_FN:Sleeves_Low",
-            "Winger_Rig_FN:Socks_Low",
-            "Winger_Rig_FN:Shoes_Low",
-            "Winger_Rig_FN:Body_Geo",
-        ],
-        "detection_patterns": [
-            "Winger_Rig_FN:*",
-        ]
-    },
-    "CaptainSoccer": {
-        "objects": [
-            # Full DAG path: "Shirt" is ambiguous inside this rig, so the
-            # shelf disambiguates it through Clothes_Grp. objExists() accepts
-            # the path as-is; keep NAME_MATCHING_MODE on "exact" for Captain or
-            # a looser mode may resolve the wrong Shirt.
-            "Captain_Rig_FN:Clothes_Grp|Captain_Rig_FN:Shirt",
-            "Captain_Rig_FN:Shorts_Low",
-            "Captain_Rig_FN:Body_Geo",
-            "Captain_Rig_FN:Socks_Low",
-            "Captain_Rig_FN:Shoes_Low",
-        ],
-        "detection_patterns": [
-            "Captain_Rig_FN:*",
-        ]
-    },
-    "Player02": {
-        "objects": [
-            "SoccerPlayer02_Rig_FN:Body_Geo",
-            "SoccerPlayer02_Rig_FN:Socks",
-            "SoccerPlayer02_Rig_FN:Shorts",
-            "SoccerPlayer02_Rig_FN:Shirt",
-            "SoccerPlayer02_Rig_FN:Shoes",
-        ],
-        "detection_patterns": [
-            "SoccerPlayer02_Rig_FN:*",
-        ]
-    },
-    "Player01": {
-        "objects": [
-            "SoccerPlayer01_Rig_FN:Shorts_Low",
-            "SoccerPlayer01_Rig_FN:Body_Geo",
-            "SoccerPlayer01_Rig_FN:Shirt_Low",
-            "SoccerPlayer01_Rig_FN:Socks_Low",
-            "SoccerPlayer01_Rig_FN:Shoes_Low",
-        ],
-        "detection_patterns": [
-            "SoccerPlayer01_Rig_FN:*",
-        ]
-    },
-    "Player07": {
-        "objects": [
-            "SoccerPlayer07_Rig_FN:Shoes",
-            "SoccerPlayer07_Rig_FN:Socks_Low",
-            "SoccerPlayer07_Rig_FN:Body_Geo",
-            "SoccerPlayer07_Rig_FN:Shorts",
-            "SoccerPlayer07_Rig_FN:Shirt",
-        ],
-        "detection_patterns": [
-            "SoccerPlayer07_Rig_FN:*",
-        ]
-    },
-    "Player08": {
-        "objects": [
-            "SoccerPlayer08_Rig_FN:Shirt_Low",
-            "SoccerPlayer08_Rig_FN:Shorts_Low",
-            "SoccerPlayer08_Rig_FN:Body_Geo",
-            # This rig names its socks and shoes _Geo rather than _Low.
-            "SoccerPlayer08_Rig_FN:Sh_Geo",
-            "SoccerPlayer08_Rig_FN:Shoes_Geo",
-        ],
-        "detection_patterns": [
-            "SoccerPlayer08_Rig_FN:*",
+            "CharacterB_Rig:*",
         ]
     },
 }
+
+# Per-file props (optional)
+# =========================
+# Extra objects a character carries in one particular scene, for props whose
+# owner changes from shot to shot. {maya_file: {character: [objects]}}
+# FILE_CHARACTER_PROPS = {
+#     "D:/Production/SQ01/Maya/SQ01_Shot04.mb": {
+#         "CharacterA": ["Prop_Rig:Bag_Geo"],
+#     },
+# }
 
 # Selected Character (which character to export)
 SELECTED_CHARACTER = "Not Selected"

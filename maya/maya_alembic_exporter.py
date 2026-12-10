@@ -94,16 +94,16 @@ MIN_VALID_ABC_BYTES = 4096
 # Shot and Sequence Naming
 # ========================
 # Scenes are named inconsistently between sequences -- "SQ 12_Shot07_14.mb"
-# spells the shot out, "sq25_sh01_v06_Tpose.mb" abbreviates it -- while the
+# spells the shot out, "sq07_sh01_v06_Tpose.mb" abbreviates it -- while the
 # folder holding the scene ("shot01") has been reliable in every sequence so
 # far. So the filename is read first and the folder is the backstop.
 SHOT_PATTERNS = [
     r'[Ss]hot[\s_-]?(\d+)',      # Shot07, shot_07, Shot 07
-    r'(?:^|[_\s-])[Ss]h(\d+)',   # sq25_sh01
+    r'(?:^|[_\s-])[Ss]h(\d+)',   # sq07_sh01
 ]
 
 SEQUENCE_PATTERNS = [
-    r'(?:SQ|Sq|sq)[_\s-]?(\d+[A-Za-z]?)',   # SQ49a, SQ 12, sq25
+    r'(?:SQ|Sq|sq)[_\s-]?(\d+[A-Za-z]?)',   # SQ49a, SQ 12, sq07
 ]
 
 
@@ -196,7 +196,7 @@ class MayaAlembicExporter:
         """
         Normalize a Maya DAG path or node name to a canonical token for matching.
         Examples:
-          'Sidekick_With_Bag_Rig_FN3:Sidekick_Vest2' -> 'sidekickvest'
+          'CharacterA_Rig3:Jacket_Geo2' -> 'jacketgeo'
           '|grp|mesh_GEO|pCube1Shape' -> 'pcubeshape' (we generally match transforms, but safe)
         """
         try:
@@ -356,11 +356,10 @@ class MayaAlembicExporter:
             # Deliberately not scoped to the character's hierarchy. The scope
             # keeps normalized and fuzzy matching from wandering into a
             # neighbouring rig, which matters when a name is being guessed at.
-            # An exact name is not a guess -- it was transcribed from a shelf
-            # button and names one node -- and some of what a character wears
-            # lives outside their own rig. The medals are referenced separately
-            # as Medal_Type02_Rig_FN*, so scoping Hero to Hero_Rig_FN threw
-            # away the two objects the shelf had just added.
+            # An exact name is not a guess -- it names one node -- and some of
+            # what a character wears lives outside their own rig: a prop
+            # referenced on its own namespace would be thrown away by a
+            # scope limited to the character's rig.
             return list(dict.fromkeys(resolved))
 
         # Build index once if we need normalized/fuzzy
@@ -1273,7 +1272,7 @@ class MayaAlembicExporter:
                     print("    ✓ Using character definition for '{}'".format(character_name))
                     print("    ✓ Character objects: {}".format(specific_objects))
                     
-                    # A definition is transcribed from a shelf button, so a
+                    # A definition lists everything the character is made of, so a
                     # missing piece means this shot is not the shot it was
                     # written for -- most often the character is simply not in
                     # it. Exporting the remainder looks like a success and is
@@ -1534,7 +1533,7 @@ class MayaAlembicExporter:
                     print("✓ Using character definition for '{}'".format(character_name))
                     print("✓ Character objects: {}".format(specific_objects))
                     
-                    # A definition is transcribed from a shelf button, so a
+                    # A definition lists everything the character is made of, so a
                     # missing piece means this shot is not the shot it was
                     # written for -- most often the character is simply not in
                     # it. Exporting the remainder looks like a success and is

@@ -822,7 +822,7 @@ class MayaAlembicExporterGUI(QMainWindow):
         self.import_list_btn.clicked.connect(self.import_character_list)
         self.import_list_btn.setToolTip(
             "Read character assignments from a text file\n"
-            "Format: Shot11:Hero, or Shot26:Hero,Sidekick"
+            "Format: Shot11:CharacterA, or Shot26:CharacterA,CharacterB"
         )
         toolbar.addWidget(self.import_list_btn)
 
@@ -1885,11 +1885,11 @@ class MayaAlembicExporterGUI(QMainWindow):
         Driven by the character library rather than a hard-coded list, so a
         character added to config.py is detectable straight away. Matching is
         longest-name-first, which is what makes a show with both a base
-        character and a variant resolve correctly: "SQ30_Shot01_HeroSoccer"
-        has to pick HeroSoccer, not Hero.
+        character and a variant resolve correctly: "SQ01_Shot01_CharacterA_Winter"
+        has to pick CharacterA_Winter, not CharacterA.
 
-        Separators are ignored on both sides so "Hero_Suit" is found in
-        "SQ24_Shot013_HeroSuit_anim.ma" and vice versa.
+        Separators are ignored on both sides so "CharacterA_Suit" is found in
+        "SQ01_Shot013_CharacterASuit_anim.ma" and vice versa.
         """
         def flatten(value):
             return "".join(ch for ch in value.lower() if ch.isalnum())
@@ -2179,11 +2179,11 @@ class MayaAlembicExporterGUI(QMainWindow):
                     self, "No Valid Mappings", 
                     "No valid shot-character mappings found in the file.\n\n"
                     "Expected formats:\n"
-                    "• Shot11:Hero\n"
-                    "• Shot26:Sidekick\n"
-                    "• Shot26:Hero\n"
+                    "• Shot11:CharacterA\n"
+                    "• Shot26:CharacterB\n"
+                    "• Shot26:CharacterA\n"
                     "or\n"
-                    "• Shot26:Hero,Sidekick"
+                    "• Shot26:CharacterA,CharacterB"
                 )
                 return
             
@@ -2263,7 +2263,7 @@ class MayaAlembicExporterGUI(QMainWindow):
                                         characters.append(label.text())
                         
                         if characters:
-                            # Format: Shot11:Hero,Sidekick
+                            # Format: Shot11:CharacterA,CharacterB
                             char_str = ",".join(characters)
                             assignments.append(f"{shot_name.title()}:{char_str}")
             
@@ -2309,11 +2309,11 @@ class MayaAlembicExporterGUI(QMainWindow):
             
             try:
                 # Support multiple formats:
-                # Shot11:Hero
-                # Shot11: Hero
-                # Shot26:Sidekick
-                # Shot26:Hero  (multiple lines for same shot)
-                # Shot11:Hero,Sidekick (comma-separated - still supported)
+                # Shot11:CharacterA
+                # Shot11: CharacterA
+                # Shot26:CharacterB
+                # Shot26:CharacterA  (multiple lines for same shot)
+                # Shot11:CharacterA,CharacterB (comma-separated - still supported)
                 if ':' in line:
                     shot_part, char_part = line.split(':', 1)
                     shot_name = shot_part.strip().lower()

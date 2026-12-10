@@ -71,7 +71,7 @@ def template_for(abc_name: str, templates_dir: Path) -> Path | None:
 
 
 def camera_for(abc_name: str, camera_dir: Path) -> Path | None:
-    """``SQ13_Shot01_Player01_24F.abc`` -> ``SQ13_Shot01_Camera.fbx``."""
+    """``SQ01_Shot01_CharacterA_120F.abc`` -> ``SQ01_Shot01_Camera.fbx``."""
     match = re.match(r"^([^_]+)_([^_]+)_", abc_name)
     if not match:
         return None
@@ -272,7 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hython", required=True)
     parser.add_argument("--character", nargs="*", default=None,
                         help="Limit to these characters, e.g. --character "
-                             "Player02 Player07 (default: all)")
+                             "CharacterA CharacterB (default: all)")
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--look", default="bright",
                         choices=["none", "studio", "dark", "bright"])

@@ -16,9 +16,7 @@ Run under hython.
 
 from __future__ import annotations
 
-import json
 import math
-from pathlib import Path
 
 import hou
 
@@ -211,68 +209,6 @@ def build_ground(box: "hou.BoundingBox", grey: float, checker_grey: float,
     return geo
 
 
-# Optional per-character review colours, kept out of the code because they are
-# production data. The local file is not committed; see
-# review_colours.example.json for the format.
-REVIEW_COLOURS_FILE = Path(__file__).with_name("review_colours.json")
-
-
-def load_colour_rules(path: Path = REVIEW_COLOURS_FILE) -> dict:
-    """Read the review colour rules, or return none when there is no file."""
-    if not path.is_file():
-        return {}
-    with path.open(encoding="utf-8") as handle:
-        return json.load(handle)
-
-
-def colour_snippet(colours: dict) -> str:
-    """Build the VEX that paints each garment path prefix a flat colour."""
-    branches = []
-    for prefix, rgb in colours.items():
-        r, g, b = (float(c) for c in rgb)
-        branches.append(
-            f'if (startswith(s@path, "{prefix}")) {{\n'
-            f"    v@Cd = set({r}, {g}, {b});\n"
-            f'    s@shop_materialpath = "";\n'
-            "}"
-        )
-    return "\n".join(branches) + "\n"
-
-
-def garment_colours(subject: "hou.Node", rules: dict | None = None) -> None:
-    """Apply review-only garment colours for templates that have a rule.
-
-    A rule is keyed by the template's file name (lower case, no extension) and
-    only applies when the loaded Alembic's name contains ``source_contains``.
-    Every coloured garment must be present, so a wrong cache fails loudly
-    instead of rendering uncoloured.
-    """
-    rules = load_colour_rules() if rules is None else rules
-    template = hou.hipFile.name().replace("\\", "/").split("/")[-1].lower()
-    rule = rules.get(template.rsplit(".", 1)[0])
-    if not rule:
-        return
-    source = hou.node("/obj/alembic1/alembic1")
-    needle = rule.get("source_contains", "").lower()
-    if source is None or needle not in source.parm("fileName").eval().lower():
-        return
-    geo = subject.geometry()
-    if geo.findPrimAttrib("path") is None:
-        raise RuntimeError(f"{template} review colour: missing primitive path attribute")
-    paths = set(geo.primStringAttribValues("path"))
-    colours = rule["colours"]
-    for prefix in colours:
-        if not any(prefix in p for p in paths):
-            raise RuntimeError(f"{template} review colour: missing {prefix}")
-    colour = _remember(subject.parent().createNode("attribwrangle", "review_garment_colours"))
-    colour.setInput(0, subject)
-    colour.parm("class").set(1)
-    colour.parm("snippet").set(colour_snippet(colours))
-    colour.setDisplayFlag(True)
-    colour.setRenderFlag(True)
-    colour.geometry()  # Compile and cook before starting the render.
-
-
 def apply(camera: "hou.Node", subject: "hou.Node", start: int, end: int,
           style: str = "studio") -> dict:
     """Build the whole review look and report what it decided."""
@@ -281,7 +217,6 @@ def apply(camera: "hou.Node", subject: "hou.Node", start: int, end: int,
     backdrop_grey, ground_grey, checker_grey, environment = STYLES[style]
 
     clear_review_nodes()
-    garment_colours(subject)
     box = subject_bounds(subject, start, end)
     build_lights(camera, environment)
     build_backdrop(camera, box, backdrop_grey)

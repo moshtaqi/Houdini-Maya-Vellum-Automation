@@ -18,17 +18,17 @@ than rendered from an arbitrary viewpoint.
 
 ```powershell
 .venv\Scripts\python.exe houdini\batch_flipbook.py `
-  --input        "D:\AutomationTest\AlembicOut" `
+  --input        "D:\Production\SQ01\AlembicOut" `
   --templates    "houdini\Templates" `
-  --cameras      "D:\AutomationTest\SQ13\Camera" `
-  --sim-output   "D:\Production\SQ13\Sims" `
-  --flipbook-output "D:\AutomationTest\Flipbooks" `
+  --cameras      "D:\Production\SQ01\Camera" `
+  --sim-output   "D:\Production\SQ01\Sims" `
+  --flipbook-output "D:\Production\SQ01\Flipbooks" `
   --hython       "C:\Program Files\Side Effects Software\Houdini 22.0.368\bin\hython.exe" `
   --ffmpeg       "C:\path\to\ffmpeg.exe" `
   --look bright --width 1920 --height 1080
 ```
 
-`--character Player01` limits it to one character and `--shots 05 07 11` to
+`--character CharacterA` limits it to one character and `--shots 05 07 11` to
 particular shots. `batch_flipbook.py` runs under ordinary Python and launches
 hython itself; `flipbook_runner.py` does a single shot and is what you call to
 redo one.
@@ -47,9 +47,9 @@ redo one.
    camera, and encodes the frames to H.264.
 
 Naming follows the same contract as the rest of the pipeline. An input of
-`SQ13_Shot01_Player01_24F.abc` produces `SQ13_Shot01_Player01.abc` next to the
-other sims and `SQ13_Shot01_Player01.mp4` in the flipbook folder. The camera is
-matched from the sequence and shot tokens: `SQ13_Shot01_Camera.fbx`.
+`SQ01_Shot01_CharacterA_120F.abc` produces `SQ01_Shot01_CharacterA.abc` next to the
+other sims and `SQ01_Shot01_CharacterA.mp4` in the flipbook folder. The camera is
+matched from the sequence and shot tokens: `SQ01_Shot01_Camera.fbx`.
 
 ## Frame ranges
 
@@ -103,7 +103,7 @@ and ground contact, and says nothing about how the shot is actually lit.
 
 ## What gets rendered
 
-Templates carrying a `FlipBook` null render that -- on the Player rigs it
+Templates carrying a `FlipBook` null render that -- typically it
 merges the simulated cloth with the collision body, so the character is whole.
 Rendering the exported cache instead would give you a headless torso, since the
 cache holds only the garments.
@@ -116,4 +116,4 @@ was used on every shot.
 
 Templates ship with whatever `basename` was last used -- often another
 character entirely. The runner sets it per shot
-(`SQ13_Shot01_Player01.vellumio1`) so shots do not overwrite each other's cache.
+(`SQ01_Shot01_CharacterA.vellumio1`) so shots do not overwrite each other's cache.

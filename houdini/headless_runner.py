@@ -163,16 +163,10 @@ def process_file(
 
         hou.setFrame(0)
         hou.setFrame(start_frame)
-        blendshapes = hou.node("/obj/alembic1/blendshapes1")
-        if blendshapes is not None:
-            # Toggling forces a recook, but the template's own setting has to
-            # come back. Some characters ship this node deliberately bypassed;
-            # forcing it on silently thickens the delivered cloth.
-            was_bypassed = blendshapes.isBypassed()
-            blendshapes.bypass(not was_bypassed)
-            blendshapes.bypass(was_bypassed)
-        else:
-            log("  [WARNING] Node '/obj/alembic1/blendshapes1' not found; refresh skipped.")
+        if template_state is not None:
+            # Recook nodes that cache their input, keeping each one's bypass.
+            for path, was_bypassed in template_state.refresh_nodes():
+                log(f"  Refreshed {path} (bypassed={was_bypassed}, as the template has it)")
 
         # A disturbed template must not reach the export; see
         # docs/TEMPLATE_STATE_GUARD.md.

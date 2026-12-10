@@ -28,10 +28,10 @@ Built for and used on a feature-length animated production:
  Maya scenes (.ma/.mb)
       │  mayapy, parallel workers, Python 2.7 or 3
       ▼
- Alembic per character per shot      SQ01_Shot02_Hero_114F.abc
+ Alembic per character per shot      SQ01_Shot02_CharacterA_114F.abc
       │  the filename is the handoff: sequence, shot, character, end frame
       ▼
- Houdini template per character      Templates/Hero.hip
+ Houdini template per character      Templates/CharacterA.hip
       │  hython: Vellum from pre-roll, final cache, OpenGL flipbook
       ▼
  Sims/*.abc  +  Flipbooks/*.mp4  →  optional post-sim polish  →  review
@@ -45,8 +45,8 @@ and a crashed DCC fails one shot, not the batch.
 - **Four stages in one window** -- Overview, Extract, Simulate, Review -- with
   a sidebar that reports each stage's live status and both DCC runtimes.
 - **Extraction:** per-shot, multi-character assignments; timeline detection
-  and frame overrides; object matching from an artist's selection shelf;
-  parallel Maya workers.
+  and frame overrides; exact object matching against per-character mesh
+  lists, with per-shot props; parallel Maya workers.
 - **Simulation:** template matching by filename, dry runs, Vellum caching from
   pre-roll, final Alembic output, progress and cancellation.
 - **Review flipbooks** through each shot's own camera, per character or with
@@ -54,8 +54,8 @@ and a crashed DCC fails one shot, not the batch.
   so it needs no per-shot setup.
 - **Guards that fail loudly instead of shipping a plausible wrong cache:**
   - a character exports only if every mesh in its definition resolves;
-  - props such as medals are assigned to the nearest wearer one-to-one;
-  - short shot names like `sq25_sh01` are read correctly;
+  - a prop listed for one shot is held to the same rule as the character;
+  - short shot names like `sq07_sh01` are read correctly;
   - a template must be checked back in with every node's bypass state as it
     was checked out.
 - **Post-sim polish HDAs**, built from Python so they can be diffed and
@@ -132,8 +132,6 @@ Local settings are intentionally not committed:
 - `settings.json` stores desktop and Houdini path preferences.
 - `maya/config.py` stores Maya settings, character definitions, and shot
   mappings.
-- `houdini/review_colours.json` optionally gives characters flat review
-  colours; see `houdini/review_colours.example.json`.
 
 The application creates `maya/config.py` from `maya/config.example.py` on
 first launch. Production data -- character names, rig namespaces, paths --
@@ -157,7 +155,7 @@ The Houdini runner tests mock `hou`, so they do not require Houdini.
 - [Maya 2020 compatibility and maintenance](docs/MAYA_2020_COMPATIBILITY.md)
 - [Architecture and data flow](docs/ARCHITECTURE.md)
 - [Houdini template contract](docs/TEMPLATES.md)
-- [Character definitions and the selection shelf](docs/CHARACTER_DEFINITIONS.md)
+- [Character definitions](docs/CHARACTER_DEFINITIONS.md)
 - [Camera flipbooks](docs/FLIPBOOKS.md)
 - [Template state guard](docs/TEMPLATE_STATE_GUARD.md)
 - [Contributing](CONTRIBUTING.md)

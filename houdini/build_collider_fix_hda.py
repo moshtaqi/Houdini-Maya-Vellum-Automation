@@ -11,8 +11,8 @@ geometry, input 2 an optional SDF of it. What carries the result:
 
 * **Buried points are found by winding number, not by the SDF.** A VDB of a
   self-intersecting mesh measures distance to the nearest polygon, and for an
-  arm point sunk in the torso that polygon is its own, at distance zero. On the
-  SQ16 referee the SDF saw 258 of the 1955 buried points. The generalized
+  arm point sunk in the torso that polygon is its own, at distance zero. On a
+  test character the SDF saw 258 of the 1955 buried points. The generalized
   winding number does not care: a point on the surface reads 0.5, a point on
   the surface and inside another part 1.5. The SDF stays as an option.
 * **How far comes from a ray.** From each buried point, along the push
@@ -63,7 +63,7 @@ UNIT_SCALE = """
 // The delivered caches are in centimetres and the templates solve at a
 // hundredth of that. A body is ~180 cm tall, so anything under 10 units
 // across is in template space. Measured over the points the polygons use:
-// a blasted collider keeps its unused points, and in the SQ16 referee they
+// a blasted collider keeps its unused points, and in a test character they
 // sit 7 units below the body and would double its height.
 if (nprimitives(0) == 0) {
     error("Input 1 has no primitives. There is no surface to fix.");
@@ -137,7 +137,7 @@ float opposing(vector from; vector dir; float reach; vector own; float eps) {
 
 // Surfaces crossed on the way out of the body. Odd: the point is inside
 // another part. Guards SDF detection, where a field misreads thin places --
-// at 0.4 cm voxels the SQ16 referee's neck read as buried at 800 points that
+// at 0.4 cm voxels a test character's neck read as buried at 800 points that
 // were not -- and a point wrongly taken for buried pushes itself through its
 // own limb.
 int crossings(vector from; vector dir; float reach; float eps) {
@@ -228,7 +228,7 @@ v@isect_fix = {0, 0, 0};
 
 HOLD = """
 // A pass that folds the surface through itself has made it worse, whatever
-// else it fixed. On the SQ16 referee an ear sunk 0.1 cm into the head is
+// else it fixed. On a test character an ear sunk 0.1 cm into the head is
 // thinner than the gap, and pushing it clear turned it inside out.
 float was = point(1, "isect_wn", @ptnum);
 f@isect_hold = f@isect_wn_after < -0.25 && was >= -0.25;
@@ -600,7 +600,7 @@ def interface(asset):
         help="Winding Number finds every point that is inside another part. "
              "The SDF misses most of them: it measures distance to the "
              "nearest polygon, and a buried point's nearest polygon is its "
-             "own. On the SQ16 referee it saw 258 of 1955."))
+             "own. On a test character it saw 258 of 1955."))
     fix.addParmTemplate(hou.MenuParmTemplate(
         "direction", "Direction",
         ("inward", "outward", "gradient"),
@@ -621,13 +621,13 @@ def interface(asset):
         "open_contacts", "Open Near Contacts", 0,
         help="Also push apart parts that do not overlap but are closer than "
              "the Gap -- an arm resting on the side. Inward and Outward "
-             "only. On the whole SQ16 referee it folded the feet and neck "
+             "only. On a whole test character it folded the feet and neck "
              "through themselves; use it with a Group."))
     fix.addParmTemplate(hou.FloatParmTemplate(
         "max_depth", "Max Depth (cm)", 1, default_value=(10.0,),
         min=1.0, max=30.0,
         help="How far a buried point looks for the surface it leaves "
-             "through. The SQ16 referee's deepest overlap is 6.9 cm."))
+             "through. A test character's deepest overlap is 6.9 cm."))
     fix.addParmTemplate(hou.IntParmTemplate(
         "passes", "Passes", 1, default_value=(6,), min=1, max=MAX_PASSES,
         min_is_strict=True, max_is_strict=True,
@@ -649,7 +649,7 @@ def interface(asset):
         min=0.05, max=2.0,
         help="Resolution of the fields built here: the first one when input "
              "2 is empty, and every later pass's. An SDF on input 2 is used "
-             "for the first pass at its own resolution. On the SQ16 referee "
+             "for the first pass at its own resolution. On a test character "
              "0.4 cm misread the neck; 0.2 cm did not."))
     field.addParmTemplate(hou.FloatParmTemplate(
         "tolerance", "Tolerance (cm)", 1, default_value=(0.3,),
