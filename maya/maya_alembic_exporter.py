@@ -20,6 +20,7 @@ Date: August 2025
 from __future__ import print_function, unicode_literals
 
 import os
+import re
 import sys
 import glob
 from datetime import datetime
@@ -90,6 +91,38 @@ except ImportError as import_error:
 # well below this; any cache carrying real geometry lands well above it.
 MIN_VALID_ABC_BYTES = 4096
 
+# Shot and Sequence Naming
+# ========================
+# Scenes are named inconsistently between sequences -- "SQ 12_Shot07_14.mb"
+# spells the shot out, "sq25_sh01_v06_Tpose.mb" abbreviates it -- while the
+# folder holding the scene ("shot01") has been reliable in every sequence so
+# far. So the filename is read first and the folder is the backstop.
+SHOT_PATTERNS = [
+    r'[Ss]hot[\s_-]?(\d+)',      # Shot07, shot_07, Shot 07
+    r'(?:^|[_\s-])[Ss]h(\d+)',   # sq25_sh01
+]
+
+SEQUENCE_PATTERNS = [
+    r'(?:SQ|Sq|sq)[_\s-]?(\d+[A-Za-z]?)',   # SQ49a, SQ 12, sq25
+]
+
+
+def find_token(patterns, *names):
+    """First capture of any pattern across ``names``, tried in order.
+
+    Each name is tried against every pattern before moving on, so a filename
+    that carries the token always wins over the folder that contains it.
+    """
+    for name in names:
+        if not name:
+            continue
+        for pattern in patterns:
+            match = re.search(pattern, name)
+            if match:
+                return match.group(1)
+    return None
+
+
 class MayaAlembicExporter:
     """
     A class to handle exporting Maya character animations to Alembic format.
@@ -110,8 +143,11 @@ class MayaAlembicExporter:
         
         # Character management
         self.file_character_mapping = {}  # Maps file paths to character names
+        # Maps a file path to {character: [extra objects]}, for props whose
+        # owner changes from shot to shot.
+        self.file_character_props = {}
         self.character_definitions = {}  # Character definitions with objects
-        self.character_name = "Sidekick"  # Default character name
+        self.character_name = "Character"  # Default character name
         
         # Alembic export settings
         self.alembic_settings = {
@@ -134,6 +170,8 @@ class MayaAlembicExporter:
         self._scene_name_index = None
         # Restrict matching results to the selected character's hierarchy
         self.scope_match_to_character = True
+        # Refuse to export a character the scene only partly contains.
+        self.require_complete_character = True
 
     # -----------------------------
     # Progress reporting helper
@@ -276,6 +314,20 @@ class MayaAlembicExporter:
             return token and token in cand_token
         return True
 
+    def props_for(self, maya_file, character_name):
+        """Extra objects this character wears in this particular file.
+
+        Paths are normalised both sides, because the mapping is written with
+        forward slashes and Maya hands back whatever the caller passed in.
+        """
+        if not self.file_character_props or not character_name:
+            return []
+        wanted = os.path.normpath(maya_file).lower()
+        for file_path, characters in self.file_character_props.items():
+            if os.path.normpath(file_path).lower() == wanted:
+                return list(characters.get(character_name, []))
+        return []
+
     def resolve_objects_with_matching(self, wanted_names, character_name=None):
         """
         Given a list of wanted object names (possibly with namespaces),
@@ -301,11 +353,14 @@ class MayaAlembicExporter:
             if missing:
                 for m in missing:
                     print("    ⚠ Missing (exact): {}".format(m))
-            # Dedup
-            # Optional scoping on already-resolved exact names
-            if self.scope_match_to_character and character_name:
-                scope_roots = self.get_character_scope_roots(character_name)
-                resolved = [n for n in resolved if self._is_candidate_in_character_scope(n, character_name, scope_roots)]
+            # Deliberately not scoped to the character's hierarchy. The scope
+            # keeps normalized and fuzzy matching from wandering into a
+            # neighbouring rig, which matters when a name is being guessed at.
+            # An exact name is not a guess -- it was transcribed from a shelf
+            # button and names one node -- and some of what a character wears
+            # lives outside their own rig. The medals are referenced separately
+            # as Medal_Type02_Rig_FN*, so scoping Hero to Hero_Rig_FN threw
+            # away the two objects the shelf had just added.
             return list(dict.fromkeys(resolved))
 
         # Build index once if we need normalized/fuzzy
@@ -481,51 +536,26 @@ class MayaAlembicExporter:
             maya_dir = os.path.dirname(maya_file)
             relative_dir = os.path.relpath(maya_dir, self.source_directory)
             
-            # Extract shot number from filename (defaults to 01)
-            shot_number = "01"
+            parent_name = os.path.basename(os.path.dirname(maya_file))
 
-            import re
-            # Try to find shot number patterns like "Shot01", "shot01", "_Shot01", etc.
-            shot_patterns = [
-                r'Shot(\d+)',
-                r'shot(\d+)',
-                r'_Shot(\d+)',
-                r'_shot(\d+)',
-                r'Shot(\d+)_',
-                r'shot(\d+)_',
-                r'Shot[\s-](\d+)',   # "Shot 01"
-            ]
-            for pattern in shot_patterns:
-                match = re.search(pattern, base_name)
-                if match:
-                    shot_number = match.group(1).zfill(2)
-                    break
+            # A wrong shot number is worse than a loud failure: it sends the
+            # shot to another shot's camera and overwrites its neighbour's
+            # cache. Say so rather than quietly exporting everything as 01.
+            shot_number = find_token(SHOT_PATTERNS, base_name, parent_name)
+            if shot_number is None:
+                shot_number = "01"
+                print("⚠ No shot number in '{}' or its folder '{}' - "
+                      "defaulting to Shot01. Check the naming before "
+                      "trusting this export.".format(base_name, parent_name))
+            shot_number = shot_number.zfill(2)
 
-            # Also attempt to detect a sequence identifier (e.g. SQ49a or SQ49A) which may include a trailing letter
-            sequence_prefix = None
-            sequence_patterns = [
-                r'SQ[_\s-]?(\d+[A-Za-z]?)',
-                r'Sq[_\s-]?(\d+[A-Za-z]?)',
-                r'sq[_\s-]?(\d+[A-Za-z]?)',
-                r'(?:SQ|Sq|sq)(\d+[A-Za-z]?)',
-            ]
-            for pattern in sequence_patterns:
-                match = re.search(pattern, base_name)
-                if match:
-                    sequence_prefix = "SQ{}".format(match.group(1))
-                    break
-            # If not found in filename, try the parent directory name
-            if sequence_prefix is None:
-                parent = os.path.basename(os.path.dirname(maya_file))
-                for pattern in sequence_patterns:
-                    match = re.search(pattern, parent)
-                    if match:
-                        sequence_prefix = "SQ{}".format(match.group(1))
-                        break
+            sequence = find_token(SEQUENCE_PATTERNS, base_name, parent_name,
+                                  os.path.basename(self.source_directory or ""))
+            sequence_prefix = "SQ{}".format(sequence) if sequence else None
             
             # Use provided character name or default from config
             if character_name is None:
-                character_name = 'Sidekick'  # Default character name
+                character_name = 'Character'  # Default character name
             
             # Generate filename: prefer using sequence prefix (e.g. SQ49a) if present, otherwise Shot[number]
             if sequence_prefix:
@@ -629,8 +659,6 @@ class MayaAlembicExporter:
         """
         # Common character root patterns
         root_patterns = [
-            "*:Sidekick_*",  # Based on your screenshot
-            "*Sidekick*",
             "*Character*",
             "*character*",
             "*Rig*",
@@ -907,7 +935,10 @@ class MayaAlembicExporter:
                     
                 except AttributeError:
                     # Method 2: Use MEL command if Python command fails
-                    mel_cmd = 'AbcExport -j "{}"'.format(abc_export_cmd)
+                    # The job string carries -file "path"; without escaping,
+                    # that inner quote ends the argument early.
+                    mel_cmd = 'AbcExport -j "{}"'.format(
+                        abc_export_cmd.replace('"', '\\"'))
                     mel.eval(mel_cmd)
                     print("✓ MEL AbcExport command executed")
                     if progress_cb:
@@ -1037,7 +1068,8 @@ class MayaAlembicExporter:
                 cmds.AbcExport(j=abc_export_cmd)
             except AttributeError:
                 # Method 2: Use MEL command if Python command fails
-                mel_cmd = 'AbcExport -j "{}"'.format(abc_export_cmd)
+                mel_cmd = 'AbcExport -j "{}"'.format(
+                    abc_export_cmd.replace('"', '\\"'))
                 mel.eval(mel_cmd)
             except Exception as export_error:
                 print("Export command failed: {}".format(export_error))
@@ -1231,13 +1263,61 @@ class MayaAlembicExporter:
             if character_name and character_name != "Auto-Detect":
                 if character_name in self.character_definitions:
                     char_definition = self.character_definitions[character_name]
-                    specific_objects = char_definition.get("objects", [])
+                    specific_objects = list(char_definition.get("objects", []))
+                    props = self.props_for(maya_file, character_name)
+                    if props:
+                        print("    \u2713 Props for this shot: {}".format(
+                            ", ".join(props)))
+                        specific_objects = specific_objects + props
                     
                     print("    ✓ Using character definition for '{}'".format(character_name))
                     print("    ✓ Character objects: {}".format(specific_objects))
                     
+                    # A definition is transcribed from a shelf button, so a
+                    # missing piece means this shot is not the shot it was
+                    # written for -- most often the character is simply not in
+                    # it. Exporting the remainder looks like a success and is
+                    # not one, so stop here rather than fall through to
+                    # auto-detection.
+                    if self.require_complete_character and self.name_matching_mode == 'exact':
+                        absent = [o for o in specific_objects if not cmds.objExists(o)]
+                        if absent:
+                            print("    \u2717 '{}' is incomplete in this scene - "
+                                  "{} of {} objects missing:".format(
+                                      character_name, len(absent),
+                                      len(specific_objects)))
+                            for name in absent:
+                                print("        {}".format(name))
+                            if len(absent) == len(specific_objects):
+                                print("    \u2192 The character is not in this shot. "
+                                      "Remove it from FILE_CHARACTER_MAPPING for "
+                                      "this file.")
+                            else:
+                                print("    \u2192 Exporting the rest would ship a "
+                                      "partial cache that still passes every "
+                                      "check. Refusing.")
+                            return False
+
                     # Resolve with configured name matching
                     objects_to_export = self.resolve_objects_with_matching(specific_objects, character_name)
+
+                    # Existing is not the same as selected: resolution can drop
+                    # an object that is plainly there. Check what came back.
+                    if self.require_complete_character and self.name_matching_mode == 'exact':
+                        returned = set(objects_to_export)
+                        dropped = [o for o in specific_objects
+                                   if o not in returned
+                                   and o.split("|")[-1] not in
+                                   set(r.split("|")[-1] for r in returned)]
+                        if dropped:
+                            print("    ✗ '{}' resolved to {} of {} objects. "
+                                  "Dropped:".format(character_name,
+                                                    len(objects_to_export),
+                                                    len(specific_objects)))
+                            for name in dropped:
+                                print("        {}".format(name))
+                            return False
+
                     if objects_to_export:
                         print("    ✓ Selected {} objects for character '{}' (matching mode: {})".format(len(objects_to_export), character_name, self.name_matching_mode))
                     else:
@@ -1444,13 +1524,61 @@ class MayaAlembicExporter:
             if character_name and character_name != "Auto-Detect":
                 if character_name in self.character_definitions:
                     char_definition = self.character_definitions[character_name]
-                    specific_objects = char_definition.get("objects", [])
+                    specific_objects = list(char_definition.get("objects", []))
+                    props = self.props_for(maya_file, character_name)
+                    if props:
+                        print("    \u2713 Props for this shot: {}".format(
+                            ", ".join(props)))
+                        specific_objects = specific_objects + props
                     
                     print("✓ Using character definition for '{}'".format(character_name))
                     print("✓ Character objects: {}".format(specific_objects))
                     
+                    # A definition is transcribed from a shelf button, so a
+                    # missing piece means this shot is not the shot it was
+                    # written for -- most often the character is simply not in
+                    # it. Exporting the remainder looks like a success and is
+                    # not one, so stop here rather than fall through to
+                    # auto-detection.
+                    if self.require_complete_character and self.name_matching_mode == 'exact':
+                        absent = [o for o in specific_objects if not cmds.objExists(o)]
+                        if absent:
+                            print("    \u2717 '{}' is incomplete in this scene - "
+                                  "{} of {} objects missing:".format(
+                                      character_name, len(absent),
+                                      len(specific_objects)))
+                            for name in absent:
+                                print("        {}".format(name))
+                            if len(absent) == len(specific_objects):
+                                print("    \u2192 The character is not in this shot. "
+                                      "Remove it from FILE_CHARACTER_MAPPING for "
+                                      "this file.")
+                            else:
+                                print("    \u2192 Exporting the rest would ship a "
+                                      "partial cache that still passes every "
+                                      "check. Refusing.")
+                            return False
+
                     # Resolve with configured name matching
                     objects_to_export = self.resolve_objects_with_matching(specific_objects, character_name)
+
+                    # Existing is not the same as selected: resolution can drop
+                    # an object that is plainly there. Check what came back.
+                    if self.require_complete_character and self.name_matching_mode == 'exact':
+                        returned = set(objects_to_export)
+                        dropped = [o for o in specific_objects
+                                   if o not in returned
+                                   and o.split("|")[-1] not in
+                                   set(r.split("|")[-1] for r in returned)]
+                        if dropped:
+                            print("    ✗ '{}' resolved to {} of {} objects. "
+                                  "Dropped:".format(character_name,
+                                                    len(objects_to_export),
+                                                    len(specific_objects)))
+                            for name in dropped:
+                                print("        {}".format(name))
+                            return False
+
                     if objects_to_export:
                         print("✓ Selected {} objects for character '{}' (matching mode: {})".format(len(objects_to_export), character_name, self.name_matching_mode))
                     else:
@@ -1507,7 +1635,7 @@ class MayaAlembicExporter:
             
             # Use provided character name or default
             if character_name is None:
-                character_name = getattr(self, 'character_name', 'Sidekick')
+                character_name = getattr(self, 'character_name', 'Character')
             
             # Generate output file path (includes full path with folder structure)
             output_file = self.generate_output_filename(maya_file, end_frame, character_name)
@@ -1749,7 +1877,7 @@ def main():
             OUTPUT_DIRECTORY = r"C:\path\to\your\alembic\output"
             START_FRAME = 1
             END_FRAME = 100
-            CHARACTER_ROOT_PATTERNS = ["*:Sidekick_*", "*Sidekick*", "*Character*", "*Rig*"]
+            CHARACTER_ROOT_PATTERNS = ["*Character*", "*Rig*"]
             SPECIFIC_OBJECTS = []
             ALEMBIC_SETTINGS = {}
     
@@ -1789,7 +1917,7 @@ def main():
     if hasattr(config, 'CHARACTER_NAME'):
         exporter.character_name = config.CHARACTER_NAME
     else:
-        exporter.character_name = 'Sidekick'  # Default character name
+        exporter.character_name = 'Character'  # Default character name
     
     # Apply Alembic settings if available
     if hasattr(config, 'ALEMBIC_SETTINGS') and config.ALEMBIC_SETTINGS:
@@ -1839,10 +1967,30 @@ def main():
         else:
             exporter.file_character_mapping = normalized_mapping
             print("✓ Per-file character mapping loaded with {} entries".format(len(config.FILE_CHARACTER_MAPPING)))
+
+        # Limit the run to part of the cast, without editing the mapping.
+        wanted = os.environ.get('EXPORT_CHARACTERS', '').strip()
+        if wanted:
+            keep = set(name.strip() for name in wanted.split(',') if name.strip())
+            filtered = {}
+            for file_path, characters in exporter.file_character_mapping.items():
+                chosen = [c for c in characters if c in keep]
+                if chosen:
+                    filtered[file_path] = chosen
+            exporter.file_character_mapping = filtered
+            print("✓ Limited to {}: {} file(s), {} export(s)".format(
+                ", ".join(sorted(keep)), len(filtered),
+                sum(len(v) for v in filtered.values())))
     else:
         exporter.file_character_mapping = {}
         print("✓ No per-file character mapping found, using global character settings")
     
+    # Per-file props, for anything worn whose owner changes between shots
+    if hasattr(config, 'FILE_CHARACTER_PROPS'):
+        exporter.file_character_props = config.FILE_CHARACTER_PROPS
+        print("✓ Per-file props loaded for {} file(s)".format(
+            len(config.FILE_CHARACTER_PROPS)))
+
     # Apply character definitions if available
     if hasattr(config, 'CHARACTER_DEFINITIONS'):
         exporter.character_definitions = config.CHARACTER_DEFINITIONS

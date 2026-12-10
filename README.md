@@ -97,6 +97,7 @@ The Houdini runner tests mock `hou`, so they do not require Houdini.
 - [Maya 2020 compatibility and maintenance](docs/MAYA_2020_COMPATIBILITY.md)
 - [Architecture and data flow](docs/ARCHITECTURE.md)
 - [Houdini template contract](docs/TEMPLATES.md)
+- [Character definitions and the selection shelf](docs/CHARACTER_DEFINITIONS.md)
 - [Camera flipbooks](docs/FLIPBOOKS.md)
 - [Template state guard](docs/TEMPLATE_STATE_GUARD.md)
 - [Contributing](CONTRIBUTING.md)
