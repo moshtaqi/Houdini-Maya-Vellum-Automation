@@ -113,8 +113,14 @@ others at 16-20 px on `SURFACE` before it is used.
 
 - Page margin 20, card padding 16, section gap 12–16.
 - Control height 28. Table rows 30, or 34 when the row holds chips or buttons.
-- Radii: 4 for controls, 6 for cards, 10 for pills. Tight radii read as
-  technical; large ones read as consumer.
+- Radii: 3 for controls, pills and tags; 4 for cards. Tight radii read as
+  technical; large ones read as consumer. Status pills and tags are a tinted
+  fill with no outline.
+- One gap between panels everywhere (`SPACE_3`, which splitter gutters use
+  too), and `PAGE_MARGIN` around every page body.
+- Never nest a border just inside another: a table or console that fills a
+  card takes the card's border as its own. Group box titles sit inside the
+  box, not cut into its border.
 - Two columns beat one long stack on any settings screen. A TD should be able
   to see the whole configuration without scrolling on a 1080p display.
 

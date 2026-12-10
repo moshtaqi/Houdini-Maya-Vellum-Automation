@@ -411,10 +411,13 @@ class MayaAlembicExporterGUI(QMainWindow):
         scroll_area.setWidgetResizable(True)
         scroll_area.setFrameShape(QFrame.Shape.NoFrame)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # The scroll bar lives in the page's right margin, so the columns end
+        # on the same edge as the header and every other page.
+        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
 
         scroll_widget = QWidget()
         columns = QHBoxLayout(scroll_widget)
-        columns.setContentsMargins(PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN)
+        columns.setContentsMargins(PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN - T.SCROLLBAR_WIDTH, PAGE_MARGIN)
         columns.setSpacing(GAP)
 
         left = QVBoxLayout()

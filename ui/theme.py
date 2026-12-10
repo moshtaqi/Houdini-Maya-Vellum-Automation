@@ -151,12 +151,13 @@ PAGE_MARGIN = 20
 CARD_PADDING = 16
 SIDEBAR_WIDTH = 232
 CONTROL_HEIGHT = 28
+SCROLLBAR_WIDTH = 10
 ROW_HEIGHT = 30
 ROW_HEIGHT_RICH = 34  # rows that hold chips or buttons
 
-RADIUS_CONTROL = 4
-RADIUS_CARD = 6
-RADIUS_PILL = 10
+RADIUS_CONTROL = 3
+RADIUS_CARD = 4
+RADIUS_PILL = 3
 
 
 def apply_fonts(app) -> None:
@@ -339,6 +340,7 @@ def stylesheet() -> str:
         r_pill=RADIUS_PILL,
         h_control=CONTROL_HEIGHT,
         sidebar=SIDEBAR_WIDTH,
+        gap=SPACE_3,
         i_check=_icon_url("check.svg"),
         i_check_muted=_icon_url("check-muted.svg"),
         i_caret_down=_icon_url("caret-down.svg"),
@@ -452,7 +454,6 @@ QFrame#navItem {{
 QFrame#navItem:hover {{ background: {raised}; }}
 QFrame#navItem[active="true"] {{
     background: {raised};
-    border-color: {line};
     border-left-color: {accent};
 }}
 QLabel#navIndex {{
@@ -476,9 +477,9 @@ QWidget#navItemBody[active="true"] QLabel#navStatus {{ color: {text_muted}; }}
 
 /* Runtime block pinned to the bottom of the sidebar. */
 QFrame#runtimeBlock {{
-    background: {canvas};
-    border: 1px solid {line};
-    border-radius: {r_card}px;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid {line_subtle};
 }}
 QLabel#runtimeName {{ color: {text_dim}; font-size: {fs_small}; }}
 QLabel#runtimeValue {{
@@ -493,6 +494,10 @@ QLabel#runtimeValue {{
 QFrame#pageHeader {{
     background: {surface};
     border-bottom: 1px solid {line};
+}}
+QFrame#activityBar {{
+    background: {surface};
+    border-top: 1px solid {line};
 }}
 QFrame#statBar {{
     background: {canvas};
@@ -570,13 +575,13 @@ QLabel#pill {{
     font-size: {fs_small};
     font-weight: 600;
 }}
-QLabel#pill[tone="neutral"] {{ background: {neutral_dim}; color: {neutral}; border: 1px solid {neutral_line}; }}
-QLabel#pill[tone="ok"]      {{ background: {ok_dim};      color: {ok};      border: 1px solid {ok_line}; }}
-QLabel#pill[tone="warn"]    {{ background: {warn_dim};    color: {warn};    border: 1px solid {warn_line}; }}
-QLabel#pill[tone="danger"]  {{ background: {danger_dim};  color: {danger};  border: 1px solid {danger_line}; }}
-QLabel#pill[tone="running"] {{ background: {running_dim}; color: {running}; border: 1px solid {running_line}; }}
-QLabel#pill[tone="maya"]    {{ background: {maya_dim};    color: {maya};    border: 1px solid {maya_line}; }}
-QLabel#pill[tone="houdini"] {{ background: {houdini_dim}; color: {houdini}; border: 1px solid {houdini_line}; }}
+QLabel#pill[tone="neutral"] {{ background: {neutral_dim}; color: {neutral}; }}
+QLabel#pill[tone="ok"]      {{ background: {ok_dim};      color: {ok};      }}
+QLabel#pill[tone="warn"]    {{ background: {warn_dim};    color: {warn};    }}
+QLabel#pill[tone="danger"]  {{ background: {danger_dim};  color: {danger};  }}
+QLabel#pill[tone="running"] {{ background: {running_dim}; color: {running}; }}
+QLabel#pill[tone="maya"]    {{ background: {maya_dim};    color: {maya};    }}
+QLabel#pill[tone="houdini"] {{ background: {houdini_dim}; color: {houdini}; }}
 
 /* Square-ish tag for in-table status, so it does not compete with pills. */
 QLabel#tag {{
@@ -585,11 +590,11 @@ QLabel#tag {{
     font-size: {fs_small};
     font-weight: 600;
 }}
-QLabel#tag[tone="neutral"] {{ background: {neutral_dim}; color: {neutral}; border: 1px solid {neutral_line}; }}
-QLabel#tag[tone="ok"]      {{ background: {ok_dim};      color: {ok};      border: 1px solid {ok_line}; }}
-QLabel#tag[tone="warn"]    {{ background: {warn_dim};    color: {warn};    border: 1px solid {warn_line}; }}
-QLabel#tag[tone="danger"]  {{ background: {danger_dim};  color: {danger};  border: 1px solid {danger_line}; }}
-QLabel#tag[tone="running"] {{ background: {running_dim}; color: {running}; border: 1px solid {running_line}; }}
+QLabel#tag[tone="neutral"] {{ background: {neutral_dim}; color: {neutral}; }}
+QLabel#tag[tone="ok"]      {{ background: {ok_dim};      color: {ok};      }}
+QLabel#tag[tone="warn"]    {{ background: {warn_dim};    color: {warn};    }}
+QLabel#tag[tone="danger"]  {{ background: {danger_dim};  color: {danger};  }}
+QLabel#tag[tone="running"] {{ background: {running_dim}; color: {running}; }}
 
 QLabel#dot {{
     min-width: 6px; max-width: 6px;
@@ -932,14 +937,17 @@ QGroupBox {{
     color: {text};
     font-size: {fs_section};
     font-weight: 600;
-    margin-top: 9px;
-    padding: 20px 0 0 0;
+    margin-top: 0;
+    padding: 30px 0 0 0;
 }}
+/* The title sits inside the box, like a Card header -- not cut into the
+   border, and with no extra margin pushing boxes further apart than cards. */
 QGroupBox::title {{
-    subcontrol-origin: margin;
+    subcontrol-origin: padding;
     subcontrol-position: top left;
-    left: 14px;
-    padding: 0 4px;
+    left: 16px;
+    top: 11px;
+    padding: 0;
     color: {text};
 }}
 
@@ -956,6 +964,12 @@ QTableWidget, QTableView {{
     padding: 0;
     selection-background-color: {accent_dim};
     selection-color: {text};
+}}
+QFrame#card QTableWidget, QFrame#card QTableView,
+QFrame#pane QTableWidget, QFrame#pane QTableView,
+QFrame#card QTextEdit#console, QFrame#card QPlainTextEdit#console {{
+    border: 0;
+    border-radius: 0;
 }}
 QTableWidget::item, QTableView::item {{
     border: 0;
@@ -1050,8 +1064,8 @@ QProgressBar[tone="danger"]::chunk {{ background: {danger}; }}
    Chrome
    =================================================================== */
 QSplitter::handle {{ background: transparent; }}
-QSplitter::handle:horizontal {{ width: 9px; }}
-QSplitter::handle:vertical {{ height: 9px; }}
+QSplitter::handle:horizontal {{ width: {gap}px; }}
+QSplitter::handle:vertical {{ height: {gap}px; }}
 QSplitter::handle:hover {{ background: {accent_dim}; }}
 
 QScrollArea {{ background: transparent; border: 0; }}

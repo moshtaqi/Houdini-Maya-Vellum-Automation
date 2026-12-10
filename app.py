@@ -242,7 +242,7 @@ class Sidebar(QFrame):
         runtime = QFrame()
         runtime.setObjectName("runtimeBlock")
         runtime_layout = QVBoxLayout(runtime)
-        runtime_layout.setContentsMargins(T.SPACE_3, T.SPACE_3, T.SPACE_3, T.SPACE_3)
+        runtime_layout.setContentsMargins(T.SPACE_4, T.SPACE_3, T.SPACE_4, T.SPACE_3)
         runtime_layout.setSpacing(7)
         runtime_layout.addWidget(eyebrow("Runtimes"))
         self.maya_runtime = self._runtime_row("Maya  ·  mayapy")
@@ -950,7 +950,12 @@ class SimulatePage(QWidget):
         inspector_layout.addWidget(self.inspector_tabs, 1)
         body.addWidget(inspector)
         body.setSizes([900, 380])
-        root.addWidget(body, 1)
+        frame = QWidget()
+        frame_layout = QVBoxLayout(frame)
+        frame_layout.setContentsMargins(T.PAGE_MARGIN, T.PAGE_MARGIN, T.PAGE_MARGIN, T.PAGE_MARGIN)
+        frame_layout.setSpacing(0)
+        frame_layout.addWidget(body, 1)
+        root.addWidget(frame, 1)
 
         root.addWidget(self.build_activity_panel())
 
@@ -1192,9 +1197,9 @@ class SimulatePage(QWidget):
 
     def build_activity_panel(self) -> QFrame:
         panel = QFrame()
-        panel.setObjectName("pageHeader")
+        panel.setObjectName("activityBar")
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(T.PAGE_MARGIN, T.SPACE_2, T.PAGE_MARGIN, T.SPACE_2)
+        layout.setContentsMargins(T.PAGE_MARGIN, T.SPACE_3, T.PAGE_MARGIN, T.SPACE_3)
         layout.setSpacing(T.SPACE_2)
 
         head = QHBoxLayout()
@@ -1676,7 +1681,7 @@ class ReviewPage(QWidget):
         body = QWidget()
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(T.PAGE_MARGIN, T.PAGE_MARGIN, T.PAGE_MARGIN, T.PAGE_MARGIN)
-        body_layout.setSpacing(T.SPACE_3)
+        body_layout.setSpacing(T.SPACE_4)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
