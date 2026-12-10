@@ -15,14 +15,14 @@ headlessly, in parallel, and checks its own output.
 
 ## In production
 
-Built for and used on a feature-length animated production:
+Built during production and used on four animated projects that have since
+premiered:
 
 | | |
 | --- | --- |
-| Sequences processed | 12 |
-| Character Alembics exported from Maya | ~880 |
-| Vellum simulations cached | 370+ |
-| Camera review flipbooks rendered | 330+ |
+| Premiered projects | 4 |
+| Shots simulated | 300+ |
+| Character simulations | ~1,000 |
 
 ## How it works
 
