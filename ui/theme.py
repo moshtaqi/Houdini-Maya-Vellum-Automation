@@ -17,7 +17,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtGui import QFont, QFontDatabase
+from PyQt6.QtCore import QByteArray, QRectF, Qt
+from PyQt6.QtGui import QFont, QFontDatabase, QIcon, QPainter, QPixmap
+from PyQt6.QtWidgets import QApplication
 from PyQt6.QtWidgets import QStyle, QWidget
 
 try:
@@ -235,9 +237,47 @@ def set_prop(widget: QWidget, name: str, value) -> None:
     style.polish(widget)
 
 
+# The product's own glyphs: 24px stroke icons in assets/icons, drawn with
+# ``stroke="currentColor"`` so one file serves every tone. A name without a
+# QtAwesome prefix ("play", "simulate") is looked up here first.
+ICON_SIZES = (16, 18, 20, 24, 32, 48)
+_icon_cache: dict = {}
+
+
+def glyph_pixmap(name: str, color: str, size: int) -> QPixmap:
+    """One product glyph in one colour, rendered crisp for the screen."""
+    from PyQt6.QtSvg import QSvgRenderer
+
+    app = QApplication.instance()
+    ratio = app.devicePixelRatio() if app is not None else 1.0
+    svg = (ICONS / f"{name}.svg").read_text(encoding="utf-8")
+    renderer = QSvgRenderer(QByteArray(svg.replace("currentColor", color).encode("utf-8")))
+    pixmap = QPixmap(round(size * ratio), round(size * ratio))
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    renderer.render(painter, QRectF(0, 0, pixmap.width(), pixmap.height()))
+    painter.end()
+    pixmap.setDevicePixelRatio(ratio)
+    return pixmap
+
+
+def glyph(name: str, color: str = TEXT_DIM) -> QIcon:
+    """A product glyph as an icon, in every size a button may ask for."""
+    key = (name, color)
+    if key not in _icon_cache:
+        result = QIcon()
+        for size in ICON_SIZES:
+            result.addPixmap(glyph_pixmap(name, color, size))
+        _icon_cache[key] = result
+    return _icon_cache[key]
+
+
 def icon(widget: QWidget, name: str, fallback: str, color: str = TEXT_DIM):
-    """A QtAwesome glyph, degrading to Qt's built-in icon set."""
-    if qta is not None:
+    """A product glyph, else a QtAwesome glyph, else Qt's built-in icon."""
+    if "." not in name and (ICONS / f"{name}.svg").is_file():
+        return glyph(name, color)
+    if qta is not None and "." in name:
         return qta.icon(name, color=color)
     return widget.style().standardIcon(getattr(QStyle.StandardPixmap, fallback))
 

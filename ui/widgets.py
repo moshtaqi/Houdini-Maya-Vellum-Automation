@@ -517,7 +517,7 @@ class PathField(QWidget):
 
         self.button = QToolButton()
         self.button.setObjectName("browse")
-        self.button.setIcon(T.icon(self, "fa6s.folder-open", "SP_DirOpenIcon", T.TEXT_MUTED))
+        self.button.setIcon(T.icon(self, "folder-open", "SP_DirOpenIcon", T.TEXT_MUTED))
         self.button.setToolTip(f"Browse for {label.lower()}")
         self.button.clicked.connect(self.browse)
 
@@ -555,9 +555,10 @@ class PathField(QWidget):
 class NavItem(ClickableFrame):
     """A stage in the sidebar: index, name, and a live one-line status."""
 
-    def __init__(self, index: str, name: str, parent=None):
+    def __init__(self, index: str, name: str, parent=None, glyph: str | None = None):
         super().__init__(parent)
         self.setObjectName("navItem")
+        self.glyph = glyph
         layout = QHBoxLayout(self)
         layout.setContentsMargins(9, 6, 9, 6)
         layout.setSpacing(9)
@@ -568,10 +569,14 @@ class NavItem(ClickableFrame):
         body_layout.setContentsMargins(0, 0, 0, 0)
         body_layout.setSpacing(9)
 
-        self.index_label = QLabel(index)
+        # A stage with a glyph shows it in place of its number; the number
+        # stays in the tooltip and the Ctrl+N shortcut.
+        self.index_label = QLabel("" if glyph else index)
         self.index_label.setObjectName("navIndex")
-        self.index_label.setFixedWidth(14)
-        body_layout.addWidget(self.index_label, 0, Qt.AlignmentFlag.AlignTop)
+        self.index_label.setFixedWidth(18 if glyph else 14)
+        body_layout.addWidget(
+            self.index_label, 0,
+            Qt.AlignmentFlag.AlignVCenter if glyph else Qt.AlignmentFlag.AlignTop)
 
         text_column = QVBoxLayout()
         text_column.setContentsMargins(0, 0, 0, 0)
@@ -594,6 +599,9 @@ class NavItem(ClickableFrame):
     def set_active(self, active: bool) -> None:
         T.set_prop(self, "active", "true" if active else "false")
         T.set_prop(self.body, "active", "true" if active else "false")
+        if self.glyph:
+            tone = T.ACCENT_TEXT if active else T.TEXT_MUTED
+            self.index_label.setPixmap(T.glyph_pixmap(self.glyph, tone, 18))
 
     def set_status(self, text: str, tone: str = "neutral") -> None:
         self.status_label.setText(text)

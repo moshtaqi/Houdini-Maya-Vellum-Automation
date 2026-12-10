@@ -86,14 +86,28 @@ Helpers worth knowing:
 
 ## Icons
 
-Two sources, no third:
+Everything comes from `assets/icons/*.svg`:
 
-- **QtAwesome** for action glyphs, through `T.icon(widget, name, fallback)`.
-  The fallback is a Qt standard icon, so a missing QtAwesome degrades rather
-  than crashes.
-- **`assets/icons/*.svg`** for style-sheet sub-controls only — the checkbox
-  tick and the combo/spin carets. Once a sub-control is styled, Qt stops
-  drawing the native indicator, so these have to come from real assets.
+- **Product glyphs** -- the four stage icons (`overview`, `extract`,
+  `simulate`, `review`) and the action set (`play`, `stop`, `refresh`,
+  `folder-open`, `terminal`, `chevron-up`/`-down`, `camera`, `template`,
+  `check-circle`, `warning`, `settings`). One drawing grammar: 24 px grid,
+  2 px padding, 1.75 stroke, round caps and joins, corner radius 2, no fills
+  but small accent dots, `stroke="currentColor"`.
+- Use them through `T.icon(widget, "play", fallback, colour)`, or
+  `T.glyph(name, colour)` / `T.glyph_pixmap(name, colour, size)` where there
+  is no widget. The colour is a theme token, never a literal: the SVG is
+  recoloured at render time, so one file serves every tone, and it is
+  rendered at the screen's pixel ratio so it stays crisp on high-DPI.
+- A name with a QtAwesome prefix (`fa6s.*`) still resolves through
+  QtAwesome, and the fallback is a Qt standard icon, so nothing crashes on a
+  missing glyph -- but add a product glyph rather than reaching for one.
+- **Sub-control assets** -- the checkbox tick and the combo/spin carets --
+  are referenced by the style sheet. Once a sub-control is styled, Qt stops
+  drawing the native indicator, so these have to come from real files.
+
+A new glyph should be drawn to the grammar above and checked next to the
+others at 16-20 px on `SURFACE` before it is used.
 
 ## Layout
 

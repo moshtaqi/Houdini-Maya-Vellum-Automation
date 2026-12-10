@@ -142,10 +142,10 @@ from maya_alembic_exporter_gui import DEFAULT_MAYA_BIN, MayaAlembicExporterGUI  
 
 
 STAGES = (
-    ("01", "Overview", "Pipeline readiness"),
-    ("02", "Extract", "Maya -> Alembic"),
-    ("03", "Simulate", "Houdini Vellum"),
-    ("04", "Review", "Results and delivery"),
+    ("01", "Overview", "Pipeline readiness", "overview"),
+    ("02", "Extract", "Maya -> Alembic", "extract"),
+    ("03", "Simulate", "Houdini Vellum", "simulate"),
+    ("04", "Review", "Results and delivery", "review"),
 )
 
 
@@ -229,8 +229,8 @@ class Sidebar(QFrame):
         nav.addSpacing(6)
 
         self.items: list[NavItem] = []
-        for index, (number, name, detail) in enumerate(STAGES):
-            item = NavItem(number, name)
+        for index, (number, name, detail, glyph) in enumerate(STAGES):
+            item = NavItem(number, name, glyph=glyph)
             item.set_status(detail)
             item.setToolTip(f"{name}  (Ctrl+{index + 1})")
             item.clicked.connect(lambda value=index: navigate(value))
@@ -256,10 +256,10 @@ class Sidebar(QFrame):
         footer.setContentsMargins(T.SPACE_3, 0, T.SPACE_3, T.SPACE_3)
         footer.setSpacing(4)
         self.folder_button = QToolButton()
-        self.folder_button.setIcon(T.icon(self, "fa6s.folder-open", "SP_DirOpenIcon", T.TEXT_MUTED))
+        self.folder_button.setIcon(T.icon(self, "folder-open", "SP_DirOpenIcon", T.TEXT_MUTED))
         self.folder_button.setToolTip("Open the project folder")
         self.command_button = QToolButton()
-        self.command_button.setIcon(T.icon(self, "fa6s.terminal", "SP_FileDialogDetailedView", T.TEXT_MUTED))
+        self.command_button.setIcon(T.icon(self, "terminal", "SP_FileDialogDetailedView", T.TEXT_MUTED))
         self.command_button.setToolTip("Commands  (Ctrl+K)")
         footer.addWidget(self.folder_button)
         footer.addWidget(self.command_button)
@@ -447,7 +447,7 @@ class OverviewPage(QWidget):
             env_card.body.addWidget(row)
         env_card.body.addStretch(1)
         open_folder = QPushButton("Open project folder")
-        open_folder.setIcon(T.icon(self, "fa6s.folder-open", "SP_DirOpenIcon", T.TEXT_MUTED))
+        open_folder.setIcon(T.icon(self, "folder-open", "SP_DirOpenIcon", T.TEXT_MUTED))
         open_folder.clicked.connect(lambda: QDesktopServices.openUrl(ROOT.as_uri()))
         env_card.body.addWidget(open_folder, 0, Qt.AlignmentFlag.AlignLeft)
         lower.addWidget(env_card, 3)
@@ -709,13 +709,13 @@ class ExtractPage(QWidget):
         window.stop_btn.setParent(None)
         window.stop_btn.setObjectName("danger")
         window.stop_btn.setText("Stop")
-        window.stop_btn.setIcon(T.icon(self, "fa6s.stop", "SP_MediaStop", T.DANGER))
+        window.stop_btn.setIcon(T.icon(self, "stop", "SP_MediaStop", T.DANGER))
         self.header.add_action(window.stop_btn)
 
         window.export_btn.setParent(None)
         window.export_btn.setObjectName("primary")
         window.export_btn.setText("Start export")
-        window.export_btn.setIcon(T.icon(self, "fa6s.play", "SP_MediaPlay", "#FFFFFF"))
+        window.export_btn.setIcon(T.icon(self, "play", "SP_MediaPlay", "#FFFFFF"))
         self.header.add_action(window.export_btn)
 
         # Progress belongs with the run controls: a thin rule under the stat bar.
@@ -870,21 +870,21 @@ class SimulatePage(QWidget):
         self.header.add_action_spacing(T.SPACE_1)
 
         refresh = QPushButton("Refresh")
-        refresh.setIcon(T.icon(self, "fa6s.rotate", "SP_BrowserReload", T.TEXT_MUTED))
+        refresh.setIcon(T.icon(self, "refresh", "SP_BrowserReload", T.TEXT_MUTED))
         refresh.setToolTip("Re-scan the Alembic input folder and re-match templates")
         refresh.clicked.connect(self.refresh_files)
         self.header.add_action(refresh)
 
         self.stop_button = QPushButton("Stop")
         self.stop_button.setObjectName("danger")
-        self.stop_button.setIcon(T.icon(self, "fa6s.stop", "SP_MediaStop", T.DANGER))
+        self.stop_button.setIcon(T.icon(self, "stop", "SP_MediaStop", T.DANGER))
         self.stop_button.setEnabled(False)
         self.stop_button.clicked.connect(self.stop_processing)
         self.header.add_action(self.stop_button)
 
         self.start_button = QPushButton("Start simulation")
         self.start_button.setObjectName("primary")
-        self.start_button.setIcon(T.icon(self, "fa6s.play", "SP_MediaPlay", "#FFFFFF"))
+        self.start_button.setIcon(T.icon(self, "play", "SP_MediaPlay", "#FFFFFF"))
         self.start_button.clicked.connect(self.start_processing)
         self.header.add_action(self.start_button)
         root.addWidget(self.header)
@@ -1228,7 +1228,7 @@ class SimulatePage(QWidget):
         self.toggle_log = QToolButton()
         self.toggle_log.setCheckable(True)
         self.toggle_log.setChecked(True)
-        self.toggle_log.setIcon(T.icon(self, "fa6s.chevron-down", "SP_ArrowDown", T.TEXT_MUTED))
+        self.toggle_log.setIcon(T.icon(self, "chevron-down", "SP_ArrowDown", T.TEXT_MUTED))
         self.toggle_log.setToolTip("Collapse the log")
         self.toggle_log.clicked.connect(self.toggle_activity)
         head.addWidget(self.toggle_log)
@@ -1247,7 +1247,7 @@ class SimulatePage(QWidget):
         self.toggle_log.setIcon(
             T.icon(
                 self,
-                "fa6s.chevron-down" if expanded else "fa6s.chevron-up",
+                "chevron-down" if expanded else "chevron-up",
                 "SP_ArrowDown" if expanded else "SP_ArrowUp",
                 T.TEXT_MUTED,
             )
@@ -1661,7 +1661,7 @@ class ReviewPage(QWidget):
             "Extraction results, simulation readiness, and the latest process activity.",
         )
         refresh = QPushButton("Refresh")
-        refresh.setIcon(T.icon(self, "fa6s.rotate", "SP_BrowserReload", T.TEXT_MUTED))
+        refresh.setIcon(T.icon(self, "refresh", "SP_BrowserReload", T.TEXT_MUTED))
         refresh.clicked.connect(self.refresh)
         self.header.add_action(refresh)
         root.addWidget(self.header)
@@ -1875,8 +1875,8 @@ class MainWindow(QMainWindow):
 
     def show_command_menu(self) -> None:
         menu = QMenu(self)
-        for index, (number, name, _detail) in enumerate(STAGES):
-            action = menu.addAction(f"Go to {name}")
+        for index, (number, name, _detail, glyph) in enumerate(STAGES):
+            action = menu.addAction(T.glyph(glyph, T.TEXT_DIM), f"Go to {name}")
             action.setShortcut(QKeySequence(f"Ctrl+{index + 1}"))
             action.triggered.connect(lambda _checked=False, value=index: self.navigate(value))
         menu.addSeparator()

@@ -4,6 +4,11 @@
 
 ### Added
 
+- A product icon set in `assets/icons/`: stage glyphs for Overview, Extract,
+  Simulate and Review in the sidebar and command menu, and the action glyphs
+  on every button. Drafted with Gemini to one stroke grammar, then corrected
+  by hand where a shape did not read at 16 px. `T.icon` prefers them, tinted
+  from theme tokens and rendered at the screen's pixel ratio.
 - A Cloth Layer Polish HDA (`houdini/build_layer_polish_hda.py`), placed after
   Cloth Penetration Polish. Input 1 is the body and inputs 2–5 the garments
   from the inside out, with one output per garment. Where an inner garment
